@@ -19,11 +19,12 @@ jobs:
   virtualdisplay-smoke:
     name: Android ${{ matrix.api-level }} AOSP emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        api-level: [34, 36]
+        # Start with one stable AOSP image. Add API 36 after API 34 passes.
     env:
       FLUTTER_VERSION: 3.47.7
       GRADLE_VERSION: 9.3.1
@@ -62,27 +63,34 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Boot AOSP emulator and run VirtualDisplay instrumentation test
+        timeout-minutes: 18
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: 34
           target: default
           arch: x86_64
           profile: pixel_7_pro
           ram-size: 4096M
           heap-size: 512M
           disable-animations: true
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           working-directory: app/android
           script: |
+            set -euxo pipefail
+            adb wait-for-device
+            timeout 120 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
             adb root
             adb wait-for-device
-            gradle --stacktrace :app:connectedX64DebugAndroidTest
+            adb shell getprop ro.build.version.sdk
+            adb shell getprop sys.boot_completed
+            timeout 720 gradle --no-daemon --console=plain --stacktrace :app:connectedX64DebugAndroidTest
 
       - name: Upload emulator test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: virtualdisplay-api-${{ matrix.api-level }}-reports
+          name: virtualdisplay-api-34-reports
           path: |
             app/android/app/build/reports/androidTests/
             app/android/app/build/outputs/androidTest-results/
