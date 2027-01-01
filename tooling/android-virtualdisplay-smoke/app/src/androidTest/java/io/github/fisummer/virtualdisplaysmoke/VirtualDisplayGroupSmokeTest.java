@@ -8,7 +8,6 @@ import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
 import android.os.Build;
 import android.os.IBinder;
-import android.os.SystemClock;
 import android.view.Display;
 import android.test.InstrumentationTestCase;
 
@@ -76,11 +75,11 @@ public final class VirtualDisplayGroupSmokeTest extends InstrumentationTestCase 
                 // Hidden API visibility differs by emulator image; report unavailable.
             }
 
-            instrumentation.sendStatus(0, new android.os.Bundle() {{
-                putInt("virtual_display_id", actual.getDisplayId());
-                putInt("android_api", Build.VERSION.SDK_INT);
-                putBoolean("wake_up_with_display_id_available", perDisplayWake);
-            }});
+            android.os.Bundle status = new android.os.Bundle();
+            status.putInt("virtual_display_id", actual.getDisplayId());
+            status.putInt("android_api", Build.VERSION.SDK_INT);
+            status.putBoolean("wake_up_with_display_id_available", perDisplayWake);
+            instrumentation.sendStatus(0, status);
         } finally {
             if (display != null) {
                 display.release();
