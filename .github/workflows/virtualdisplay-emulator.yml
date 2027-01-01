@@ -25,6 +25,7 @@ jobs:
       max-parallel: 1
       matrix:
         # Start with one stable AOSP image. Add API 36 after API 34 passes.
+        api-level: [34]
     env:
       FLUTTER_VERSION: 3.47.7
       GRADLE_VERSION: 9.3.1
