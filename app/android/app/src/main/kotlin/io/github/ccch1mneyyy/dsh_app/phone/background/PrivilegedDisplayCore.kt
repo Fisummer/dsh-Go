@@ -935,7 +935,8 @@ class PrivilegedDisplayCore internal constructor(
                 flags)
             display = vd; reader = ir; pendingReader = null
             ownUnlockedDisplayGroup = purpose == BackgroundDisplayPurpose.TASK &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                flags and (1 shl 11) != 0 && flags and (1 shl 12) != 0
             releasingDisplayId = vd.display.displayId
             if (vd.display.displayId <= Display.DEFAULT_DISPLAY) throw Fault("displayUnsupported")
             if (purpose == BackgroundDisplayPurpose.TASK) backgroundDisplayPower.displayCreated(vd.display)
