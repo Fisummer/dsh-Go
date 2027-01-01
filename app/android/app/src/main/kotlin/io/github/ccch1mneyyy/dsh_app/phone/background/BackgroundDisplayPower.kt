@@ -237,9 +237,10 @@ internal class ScreenOffFocusManager(private val context: Context) {
         val reader = runCatching {
             ImageReader.newInstance(FOCUS_WIDTH, FOCUS_HEIGHT, PixelFormat.RGBA_8888, 2)
         }.getOrNull() ?: return
+        var virtual: VirtualDisplay? = null
         try {
             val flags = FOCUS_DISPLAY_FLAGS
-            val virtual = displayManager?.createVirtualDisplay(
+            virtual = displayManager?.createVirtualDisplay(
                 FOCUS_DISPLAY_NAME, FOCUS_WIDTH, FOCUS_HEIGHT, FOCUS_DPI, reader.surface, flags
             ) ?: throw IllegalStateException("DisplayManager unavailable")
             val id = virtual.display.displayId
@@ -257,6 +258,7 @@ internal class ScreenOffFocusManager(private val context: Context) {
             focusReader = reader
             focusDisplay = virtual
         } catch (_: Throwable) {
+            runCatching { virtual?.release() }
             reader.close()
         }
     }
@@ -264,9 +266,9 @@ internal class ScreenOffFocusManager(private val context: Context) {
     private fun releaseFocusDisplay() {
         val old = focusDisplay
         focusDisplay = null
+        runCatching { old?.release() }
         focusReader?.close()
         focusReader = null
-        runCatching { old?.release() }
     }
 
     private fun mainDisplayOn(): Boolean {
