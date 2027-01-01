@@ -15,11 +15,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Display
-import android.view.Surface
 import java.lang.reflect.Method
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 
 /**
  * Owns the power/focus helpers for DSH-Go's privileged background display.
@@ -127,7 +127,6 @@ internal class BackgroundDisplayAwake(private val context: Context) {
         val futures = synchronized(running) { running.values.toList().also { running.clear() } }
         futures.forEach { it.cancel(false) }
         synchronized(wokenAt) { wokenAt.clear() }
-        scheduler.shutdownNow()
     }
 
     private fun isRunning(id: Int): Boolean = synchronized(running) { id in running }
