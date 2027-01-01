@@ -57,7 +57,7 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           working-directory: tooling/android-virtualdisplay-smoke
           script: |
-            set -euxo pipefail
+            set -eux
             adb wait-for-device
             timeout 120 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
             adb devices -l
