@@ -83,3 +83,95 @@ public final class VirtualDisplayGroupSmokeTest {
     }
 
 }
+
+    @Test
+    public void targetAppKeepsRenderingWhenPhysicalDisplayTurnsOff() throws Exception {
+        if (Build.VERSION.SDK_INT < 33) return;
+
+        android.app.Instrumentation instrumentation =
+                InstrumentationRegistry.getInstrumentation();
+        instrumentation.getUiAutomation().adoptShellPermissionIdentity();
+
+        ImageReader reader = null;
+        VirtualDisplay display = null;
+        final java.util.concurrent.atomic.AtomicInteger frames =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final android.os.Handler frameHandler =
+                new android.os.Handler(android.os.Looper.getMainLooper());
+        boolean physicalDisplayTurnedOff = false;
+        try {
+            Context context = instrumentation.getTargetContext();
+            DisplayManager manager = context.getSystemService(DisplayManager.class);
+            reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 3);
+            final ImageReader imageReader = reader;
+            reader.setOnImageAvailableListener(source -> {
+                android.media.Image image = null;
+                try {
+                    image = source.acquireLatestImage();
+                    if (image != null) frames.incrementAndGet();
+                } finally {
+                    if (image != null) image.close();
+                }
+            }, frameHandler);
+
+            int flags = (1 << 0) | (1 << 3) | (1 << 6) | (1 << 7) | (1 << 8)
+                    | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 16);
+            display = manager.createVirtualDisplay(
+                    "dsh-render-off-smoke", 480, 800, 320, reader.getSurface(), flags);
+            assertNotNull("VirtualDisplay creation failed", display);
+            int displayId = display.getDisplay().getDisplayId();
+            assertTrue("Expected non-default display", displayId > Display.DEFAULT_DISPLAY);
+
+            android.content.Intent intent = new android.content.Intent(context, SmokeTargetActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(displayId);
+            context.startActivity(intent, options.toBundle());
+
+            assertTrue("Target Activity did not render frames on VirtualDisplay",
+                    waitForFrameIncrease(frames, 0, 8000L));
+            int beforeOff = frames.get();
+
+            instrumentation.getUiAutomation().executeShellCommand("input keyevent 26").close();
+            long offDeadline = android.os.SystemClock.uptimeMillis() + 8000L;
+            while (android.os.SystemClock.uptimeMillis() < offDeadline) {
+                Display main = manager.getDisplay(Display.DEFAULT_DISPLAY);
+                if (main != null && main.getState() == Display.STATE_OFF) {
+                    physicalDisplayTurnedOff = true;
+                    break;
+                }
+                android.os.SystemClock.sleep(100L);
+            }
+            assertTrue("Emulator physical display did not enter OFF state", physicalDisplayTurnedOff);
+
+            assertTrue("VirtualDisplay stopped rendering after physical screen-off",
+                    waitForFrameIncrease(frames, beforeOff, 5000L));
+        } finally {
+            if (physicalDisplayTurnedOff) {
+                runCatchingShell(instrumentation, "input keyevent 26");
+            }
+            if (display != null) display.release();
+            if (reader != null) reader.close();
+            instrumentation.getUiAutomation().dropShellPermissionIdentity();
+        }
+    }
+
+    private static boolean waitForFrameIncrease(
+            java.util.concurrent.atomic.AtomicInteger frames, int baseline, long timeoutMs) {
+        long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            if (frames.get() > baseline + 2) return true;
+            android.os.SystemClock.sleep(100L);
+        }
+        return false;
+    }
+
+    private static void runCatchingShell(android.app.Instrumentation instrumentation, String command) {
+        try {
+            instrumentation.getUiAutomation().executeShellCommand(command).close();
+        } catch (Exception ignored) {
+            // Best-effort restore of the cloud emulator's physical display.
+        }
+    }
+
