@@ -171,4 +171,4 @@ public final class VirtualDisplayGroupSmokeTest {
             // Best-effort restore of the cloud emulator's physical display.
         }
     }
-
+}
