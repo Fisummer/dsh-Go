@@ -2,5 +2,11 @@
     <application
         android:allowBackup="false"
         android:label="DSH VirtualDisplay Smoke Test"
-        android:supportsRtl="true" />
+        android:supportsRtl="true">
+        <activity
+            android:name=".SmokeTargetActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+    </application>
 </manifest>
