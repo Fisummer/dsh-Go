@@ -4,7 +4,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 internal enum class BackgroundDisplayPurpose {
     TASK, INPUT_PROBE, TARGET_SELF_CHECK;
 
-    fun flags(resolve: (String) -> Int, sdkInt: Int = android.os.Build.VERSION.SDK_INT): Int {
+    fun flags(sdkInt: Int = android.os.Build.VERSION.SDK_INT, resolve: (String) -> Int): Int {
         val commonNames = mutableListOf("PUBLIC", "OWN_CONTENT_ONLY", "SUPPORTS_TOUCH", "TRUSTED", "OWN_FOCUS",
             "STEAL_TOP_FOCUS_DISABLED")
         // Independent display-group power/keyguard policy is available from API 33.
