@@ -13,7 +13,7 @@ class BackgroundDisplayPurposeTest {
         val values = (common + destroy + presentation).mapIndexed { index, name -> name to (1 shl index) }.toMap()
         fun check(purpose: BackgroundDisplayPurpose, expected: Set<String>) {
             val resolved = mutableSetOf<String>()
-            val flags = purpose.flags({ name -> resolved.add(name); values.getValue(name) }, sdkInt = 33)
+            val flags = purpose.flags(sdkInt = 33) { name -> resolved.add(name); values.getValue(name) }
             assertEquals(expected, resolved)
             assertEquals(expected.sumOf(values::getValue), flags)
         }
@@ -24,7 +24,7 @@ class BackgroundDisplayPurposeTest {
     
     @Test fun taskOmitsIndependentPowerGroupFlagsBeforeAndroid13() {
         val resolved = mutableListOf<String>()
-        BackgroundDisplayPurpose.TASK.flags({ resolved += it; 1 }, sdkInt = 32)
+        BackgroundDisplayPurpose.TASK.flags(sdkInt = 32) { resolved += it; 1 }
         assertEquals(false, "OWN_DISPLAY_GROUP" in resolved)
         assertEquals(false, "ALWAYS_UNLOCKED" in resolved)
     }
