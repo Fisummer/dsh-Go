@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: virtualdisplay-emulator-${{ github.event.pull_request.number || github.ref }}
+  group: virtualdisplay-emulator-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
