@@ -1,31 +1,34 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackgroundDisplayPurposeTest {
-    @Test fun taskSurvivesRemovalAndBothMaintenancePathsKeepTheirOriginalFlags() {
-        val base = setOf("PUBLIC", "OWN_CONTENT_ONLY", "SUPPORTS_TOUCH", "TRUSTED", "OWN_FOCUS", "STEAL_TOP_FOCUS_DISABLED")
-        val taskPower = setOf("OWN_DISPLAY_GROUP", "ALWAYS_UNLOCKED")
-        val common = base + taskPower
-        val destroy = "DESTROY_CONTENT_ON_REMOVAL"
-        val presentation = "PRESENTATION"
-        val values = (common + destroy + presentation).mapIndexed { index, name -> name to (1 shl index) }.toMap()
-        fun check(purpose: BackgroundDisplayPurpose, expected: Set<String>) {
-            val resolved = mutableSetOf<String>()
-            val flags = purpose.flags(sdkInt = 33) { name -> resolved.add(name); values.getValue(name) }
-            assertEquals(expected, resolved)
-            assertEquals(expected.sumOf(values::getValue), flags)
-        }
-        check(BackgroundDisplayPurpose.TASK, common)
-        check(BackgroundDisplayPurpose.TARGET_SELF_CHECK, base + destroy)
-        check(BackgroundDisplayPurpose.INPUT_PROBE, base + destroy + presentation)
+    @Test fun taskUsesMikaCompatibleIndependentDisplayFlagsOnAndroid14() {
+        val flags = BackgroundDisplayPurpose.TASK.flags(sdkInt = 34)
+        assertTrue(flags and (1 shl 10) != 0) // TRUSTED
+        assertTrue(flags and (1 shl 11) != 0) // OWN_DISPLAY_GROUP
+        assertTrue(flags and (1 shl 12) != 0) // ALWAYS_UNLOCKED
+        assertTrue(flags and (1 shl 14) != 0) // OWN_FOCUS
+        assertTrue(flags and (1 shl 16) != 0) // STEAL_TOP_FOCUS_DISABLED
+        assertEquals(0, flags and (1 shl 8)) // task content is not destroyed on display removal
     }
-    
-    @Test fun taskOmitsIndependentPowerGroupFlagsBeforeAndroid13() {
-        val resolved = mutableListOf<String>()
-        BackgroundDisplayPurpose.TASK.flags(sdkInt = 32) { resolved += it; 1 }
-        assertEquals(false, "OWN_DISPLAY_GROUP" in resolved)
-        assertEquals(false, "ALWAYS_UNLOCKED" in resolved)
+
+    @Test fun taskOmitsAndroid13PowerGroupFlagsBeforeApi33() {
+        val flags = BackgroundDisplayPurpose.TASK.flags(sdkInt = 32)
+        assertEquals(0, flags and (1 shl 10))
+        assertEquals(0, flags and (1 shl 11))
+        assertEquals(0, flags and (1 shl 12))
+    }
+
+    @Test fun maintenanceDisplaysRemainDisposableAndDoNotRequestTrustedGroup() {
+        val selfCheck = BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags(sdkInt = 34)
+        val inputProbe = BackgroundDisplayPurpose.INPUT_PROBE.flags(sdkInt = 34)
+        assertTrue(selfCheck and (1 shl 8) != 0)
+        assertTrue(inputProbe and (1 shl 8) != 0)
+        assertTrue(inputProbe and (1 shl 1) != 0)
+        assertEquals(0, selfCheck and (1 shl 10))
+        assertEquals(0, inputProbe and (1 shl 10))
     }
 }
