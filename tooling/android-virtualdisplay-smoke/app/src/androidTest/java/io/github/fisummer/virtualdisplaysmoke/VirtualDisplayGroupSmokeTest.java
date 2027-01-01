@@ -37,14 +37,9 @@ public final class VirtualDisplayGroupSmokeTest {
             Context context = instrumentation.getTargetContext();
             DisplayManager manager = context.getSystemService(DisplayManager.class);
 
-            int flags = flag("PUBLIC")
-                    | flag("OWN_CONTENT_ONLY")
-                    | flag("SUPPORTS_TOUCH")
-                    | flag("TRUSTED")
-                    | flag("OWN_FOCUS")
-                    | flag("STEAL_TOP_FOCUS_DISABLED")
-                    | flag("OWN_DISPLAY_GROUP")
-                    | flag("ALWAYS_UNLOCKED");
+            // Mika-compatible platform bit values; some VirtualDisplay flags are hidden.
+            int flags = (1 << 0) | (1 << 3) | (1 << 6) | (1 << 7) | (1 << 8)
+                    | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 16);
 
             reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 2);
             display = manager.createVirtualDisplay(
@@ -87,9 +82,4 @@ public final class VirtualDisplayGroupSmokeTest {
         }
     }
 
-    private static int flag(String name) throws Exception {
-        Field field = DisplayManager.class.getDeclaredField("VIRTUAL_DISPLAY_FLAG_" + name);
-        field.setAccessible(true);
-        return field.getInt(null);
-    }
 }
