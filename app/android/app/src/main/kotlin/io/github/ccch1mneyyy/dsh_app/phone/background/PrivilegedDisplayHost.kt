@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Process
 import io.github.ccch1mneyyy.dsh_app.phone.selfcheck.TargetContract
 
 /** Bound before publication; no platform allocation occurs in this value or Core construction. */
@@ -42,7 +43,13 @@ internal data class HostedRelease(val owner: String, val neverCreated: Boolean, 
 internal class PrivilegedDisplayHost(private val context: Context) {
     val peerInstance: String = java.util.UUID.randomUUID().toString()
     private val trees = PrivilegedTreeAccess(context)
-    private val legacy = PrivilegedDisplayCore(context, trees)
+    // One helper per privileged host, shared by all task-scoped Cores like Mika's ShellService.
+    private val backgroundDisplayPower = BackgroundDisplayPower(
+        if (Process.myUid() == Process.SHELL_UID)
+            context.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY)
+        else context
+    )
+    private val legacy = PrivilegedDisplayCore(context, trees, sharedBackgroundDisplayPower = backgroundDisplayPower)
     private val scopes = OwnerScopes<PrivilegedDisplayCore, HostedRelease>()
     private val skydive = SkydiveStreamSession(context)
 
@@ -65,6 +72,8 @@ internal class PrivilegedDisplayHost(private val context: Context) {
                     if (op == Proto.OP_DESTROY && it.get(Proto.OK) == true && !legacy.previewDrained()) {
                         it.putBoolean(Proto.OK, false); it.putString(Proto.ERROR, "releasePending")
                     }
+                }.also {
+                    if (op == Proto.OP_DESTROY && it.get(Proto.OK) == true) backgroundDisplayPower.close()
                 }
             } finally { scopes.leaveGlobal() }
         }
@@ -84,7 +93,7 @@ internal class PrivilegedDisplayHost(private val context: Context) {
         if (handoff && inner.keySet() != setOf(Proto.OP, Proto.OWNER)) return failure("invalidArguments")
         val entry = scopes.enter(owner, opening && initial != null, initial?.maintenance == true,
             op == Proto.OP_RELEASE, handoff) {
-            PrivilegedDisplayCore(context, trees, checkNotNull(initial))
+            PrivilegedDisplayCore(context, trees, checkNotNull(initial), backgroundDisplayPower)
         }
         val response = when (entry) {
             is OwnerScopes.Entry.Refused -> failure(if (opening && initial == null) "invalidArguments" else entry.code).apply {
