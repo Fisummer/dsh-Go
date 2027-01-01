@@ -924,7 +924,7 @@ class PrivilegedDisplayCore internal constructor(
             // Use stable platform flag values. Several valid flags are hidden from the SDK
             // and cannot be resolved by reflection on stock AOSP (notably SUPPORTS_TOUCH).
             // SECURE is deliberately not requested, so protected content stays protected.
-            val flags = purpose.flags() { 0 }
+            val flags = purpose.flags()
             actionDeadline?.check()
             displayCreationAttempted = true
             probeDisplay = purpose == BackgroundDisplayPurpose.INPUT_PROBE
