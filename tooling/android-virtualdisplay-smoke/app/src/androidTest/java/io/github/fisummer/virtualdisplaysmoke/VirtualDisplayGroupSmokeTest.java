@@ -82,8 +82,6 @@ public final class VirtualDisplayGroupSmokeTest {
         }
     }
 
-}
-
     @Test
     public void targetAppKeepsRenderingWhenPhysicalDisplayTurnsOff() throws Exception {
         if (Build.VERSION.SDK_INT < 33) return;
@@ -103,7 +101,6 @@ public final class VirtualDisplayGroupSmokeTest {
             Context context = instrumentation.getTargetContext();
             DisplayManager manager = context.getSystemService(DisplayManager.class);
             reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 3);
-            final ImageReader imageReader = reader;
             reader.setOnImageAvailableListener(source -> {
                 android.media.Image image = null;
                 try {
