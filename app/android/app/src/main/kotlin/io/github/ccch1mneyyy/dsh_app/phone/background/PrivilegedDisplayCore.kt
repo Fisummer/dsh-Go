@@ -423,6 +423,7 @@ class PrivilegedDisplayCore internal constructor(
             Proto.OP_CREATE, Proto.OP_LAUNCH -> {
                 // A task keeps the screen it opened first; its driver always asks for the same viewport.
                 if (display == null) createDisplay(request, BackgroundDisplayPurpose.TASK, actionDeadline)
+                display?.display?.let(backgroundDisplayPower::beforeUse)
                 response.putInt(Proto.DISPLAY_ID, displayId())
                 launchPackage(pkg, checkNotNull(launch), actionDeadline)
                 sleepChecked(300)
