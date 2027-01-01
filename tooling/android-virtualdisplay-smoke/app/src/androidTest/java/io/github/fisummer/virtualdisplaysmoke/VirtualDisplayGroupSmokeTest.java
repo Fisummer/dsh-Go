@@ -1,6 +1,5 @@
 package io.github.fisummer.virtualdisplaysmoke;
 
-import android.app.Instrumentation;
 import android.content.Context;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
@@ -9,18 +8,27 @@ import android.media.ImageReader;
 import android.os.Build;
 import android.os.IBinder;
 import android.view.Display;
-import android.test.InstrumentationTestCase;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-public final class VirtualDisplayGroupSmokeTest extends InstrumentationTestCase {
-    public void testTrustedOwnDisplayGroupCanBeCreatedAndReleased() throws Exception {
-        if (Build.VERSION.SDK_INT < 33) {
-            return;
-        }
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
-        Instrumentation instrumentation = getInstrumentation();
+@RunWith(AndroidJUnit4.class)
+public final class VirtualDisplayGroupSmokeTest {
+    @Test
+    public void trustedOwnDisplayGroupCanBeCreatedAndReleased() throws Exception {
+        if (Build.VERSION.SDK_INT < 33) return;
+
+        android.app.Instrumentation instrumentation =
+                InstrumentationRegistry.getInstrumentation();
         instrumentation.getUiAutomation().adoptShellPermissionIdentity();
 
         ImageReader reader = null;
@@ -40,13 +48,7 @@ public final class VirtualDisplayGroupSmokeTest extends InstrumentationTestCase 
 
             reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 2);
             display = manager.createVirtualDisplay(
-                    "dsh-cloud-smoke",
-                    480,
-                    800,
-                    320,
-                    reader.getSurface(),
-                    flags
-            );
+                    "dsh-cloud-smoke", 480, 800, 320, reader.getSurface(), flags);
 
             assertNotNull("createVirtualDisplay returned null", display);
             Display actual = display.getDisplay();
@@ -56,8 +58,6 @@ public final class VirtualDisplayGroupSmokeTest extends InstrumentationTestCase 
             assertNotNull("DisplayManager must resolve the new display ID",
                     manager.getDisplay(actual.getDisplayId()));
 
-            // Record whether this Android image exposes per-display wake. Do not wake a display
-            // during the smoke test; this is capability discovery only.
             boolean perDisplayWake = false;
             try {
                 Class<?> stub = Class.forName("android.os.IPowerManager$Stub");
@@ -81,12 +81,8 @@ public final class VirtualDisplayGroupSmokeTest extends InstrumentationTestCase 
             status.putBoolean("wake_up_with_display_id_available", perDisplayWake);
             instrumentation.sendStatus(0, status);
         } finally {
-            if (display != null) {
-                display.release();
-            }
-            if (reader != null) {
-                reader.close();
-            }
+            if (display != null) display.release();
+            if (reader != null) reader.close();
             instrumentation.getUiAutomation().dropShellPermissionIdentity();
         }
     }
