@@ -13,7 +13,7 @@ class BackgroundDisplayPurposeTest {
         val values = (common + destroy + presentation).mapIndexed { index, name -> name to (1 shl index) }.toMap()
         fun check(purpose: BackgroundDisplayPurpose, expected: Set<String>) {
             val resolved = mutableSetOf<String>()
-            val flags = purpose.flags { name -> resolved.add(name); values.getValue(name) }
+            val flags = purpose.flags({ name -> resolved.add(name); values.getValue(name) }, sdkInt = 33)
             assertEquals(expected, resolved)
             assertEquals(expected.sumOf(values::getValue), flags)
         }
