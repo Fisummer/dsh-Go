@@ -936,8 +936,8 @@ class PrivilegedDisplayCore internal constructor(
             ownUnlockedDisplayGroup = purpose == BackgroundDisplayPurpose.TASK &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             releasingDisplayId = vd.display.displayId
-            if (purpose == BackgroundDisplayPurpose.TASK) backgroundDisplayPower.displayCreated(vd.display)
             if (vd.display.displayId <= Display.DEFAULT_DISPLAY) throw Fault("displayUnsupported")
+            if (purpose == BackgroundDisplayPurpose.TASK) backgroundDisplayPower.displayCreated(vd.display)
             width = w; height = h
             // Keep the virtual display's keyboard off the main screen: IME policy HIDE.
             runCatching { setImePolicyHide(vd.display.displayId) }
