@@ -4,8 +4,8 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 internal enum class BackgroundDisplayPurpose {
     TASK, INPUT_PROBE, TARGET_SELF_CHECK;
 
-    fun flags(sdkInt: Int = android.os.Build.VERSION.SDK_INT, resolve: (String) -> Int): Int {
-        // Several VirtualDisplay flags are hidden from the public SDK. Use platform values
+    fun flags(sdkInt: Int = android.os.Build.VERSION.SDK_INT): Int {
+        // Several VirtualDisplay flags are hidden from the public SDK. Use the platform values
         // rather than reflecting framework fields which are absent on stock AOSP.
         val base = FLAG_PUBLIC or FLAG_OWN_CONTENT_ONLY or FLAG_SUPPORTS_TOUCH or FLAG_ROTATES_WITH_CONTENT
         if (this != TASK) {
