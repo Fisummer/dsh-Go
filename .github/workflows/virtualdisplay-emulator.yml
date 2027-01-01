@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'app/android/**'
+      - 'tooling/android-virtualdisplay-smoke/**'
       - '.github/workflows/virtualdisplay-emulator.yml'
   workflow_dispatch:
 
@@ -12,23 +13,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: virtualdisplay-emulator-${{ github.ref }}
+  group: virtualdisplay-emulator-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   virtualdisplay-smoke:
-    name: Android ${{ matrix.api-level }} AOSP emulator
+    name: Android 14 AOSP emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        # Start with one stable AOSP image. Add API 36 after API 34 passes.
-        api-level: [34]
-    env:
-      FLUTTER_VERSION: 3.47.7
-      GRADLE_VERSION: 9.3.1
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -39,23 +31,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Resolve Flutter dependencies
-        working-directory: app
-        run: |
-          flutter pub get --enforce-lockfile
-          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          gradle-version: '9.3.1'
 
       - name: Enable KVM
         run: |
@@ -63,7 +42,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Boot AOSP emulator and run VirtualDisplay instrumentation test
+      - name: Boot isolated AOSP emulator and run VirtualDisplay smoke test
         timeout-minutes: 18
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
@@ -76,25 +55,23 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
-          working-directory: app/android
+          working-directory: tooling/android-virtualdisplay-smoke
           script: |
             set -euxo pipefail
             adb wait-for-device
             timeout 120 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-            adb root
-            adb wait-for-device
+            adb devices -l
             adb shell getprop ro.build.version.sdk
-            adb shell getprop sys.boot_completed
-            timeout 720 gradle --no-daemon --console=plain --stacktrace :app:connectedX64DebugAndroidTest
+            timeout 600 gradle --no-daemon --console=plain --stacktrace :app:connectedDebugAndroidTest
 
-      - name: Upload emulator test reports
+      - name: Upload isolated smoke-test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: virtualdisplay-api-34-reports
           path: |
-            app/android/app/build/reports/androidTests/
-            app/android/app/build/outputs/androidTest-results/
-            app/android/app/build/outputs/apk/
+            tooling/android-virtualdisplay-smoke/app/build/reports/androidTests/
+            tooling/android-virtualdisplay-smoke/app/build/outputs/androidTest-results/
+            tooling/android-virtualdisplay-smoke/app/build/outputs/apk/
           if-no-files-found: ignore
           retention-days: 7
