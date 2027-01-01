@@ -97,7 +97,11 @@ internal class BackgroundDisplayAwake(private val context: Context) {
 
     fun start(display: Display) {
         val id = display.displayId
-        if (id <= Display.DEFAULT_DISPLAY || displayGroup(id) == null || displayGroup(id) == DEFAULT_GROUP) return
+        if (id <= Display.DEFAULT_DISPLAY) return
+        val group = displayGroup(id)
+        // If an OEM hides DisplayInfo.displayGroupId, successful API-33+ OWN_DISPLAY_GROUP
+        // creation is the best available evidence that this is a private group.
+        if (group == DEFAULT_GROUP || (group == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)) return
         synchronized(running) {
             if (running.containsKey(id)) return
             val future = scheduler.scheduleWithFixedDelay({
