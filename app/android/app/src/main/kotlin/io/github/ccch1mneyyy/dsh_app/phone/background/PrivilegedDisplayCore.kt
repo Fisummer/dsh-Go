@@ -98,7 +98,7 @@ class PrivilegedDisplayCore internal constructor(
             context.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY)
         else context
     }
-    private val backgroundDisplayPower by lazy { BackgroundDisplayPower(privileged) }
+    private val backgroundDisplayPower by lazy { sharedBackgroundDisplayPower ?: BackgroundDisplayPower(privileged) }
     /** True only for a task display created in its own always-unlocked display group. */
     @Volatile private var ownUnlockedDisplayGroup = false
     private val displays by lazy { privileged.getSystemService(DisplayManager::class.java) }
@@ -936,7 +936,7 @@ class PrivilegedDisplayCore internal constructor(
             ownUnlockedDisplayGroup = purpose == BackgroundDisplayPurpose.TASK &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             releasingDisplayId = vd.display.displayId
-            backgroundDisplayPower.displayCreated(vd.display)
+            if (purpose == BackgroundDisplayPurpose.TASK) backgroundDisplayPower.displayCreated(vd.display)
             if (vd.display.displayId <= Display.DEFAULT_DISPLAY) throw Fault("displayUnsupported")
             width = w; height = h
             // Keep the virtual display's keyboard off the main screen: IME policy HIDE.
@@ -1218,7 +1218,8 @@ class PrivilegedDisplayCore internal constructor(
                         sleepMs = Thread::sleep,
                     )
                 }
-                backgroundDisplayPower.displayReleased(displayId)
+                if (probeDisplay.not() && !selfCheckOwner && targetSequence == null)
+                    backgroundDisplayPower.displayReleased(displayId)
                 original.release()
                 displayApiReleased = true
                 ownUnlockedDisplayGroup = false
@@ -1237,7 +1238,7 @@ class PrivilegedDisplayCore internal constructor(
     }
 
     private fun clearResourceState() {
-        runCatching { backgroundDisplayPower.close() }
+        if (sharedBackgroundDisplayPower == null) runCatching { backgroundDisplayPower.close() }
         ownUnlockedDisplayGroup = false
         display = null; owner = null; strictOwner = false; selfCheckOwner = false
         targetSequence = null; targetSnapshot = null; targetMain = null
