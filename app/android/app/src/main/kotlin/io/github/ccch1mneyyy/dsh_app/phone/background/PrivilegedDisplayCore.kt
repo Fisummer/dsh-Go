@@ -85,6 +85,7 @@ class PrivilegedDisplayCore internal constructor(
     private val context: Context,
     private val trees: PrivilegedTreeAccess,
     private val hosted: HostedScope? = null,
+    private val sharedBackgroundDisplayPower: BackgroundDisplayPower? = null,
 ) {
 
     // Guarded by lock, one recent frame only; never a permission to drive coordinates.
