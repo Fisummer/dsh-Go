@@ -121,6 +121,7 @@ class ScreenOffVirtualDisplayE2ETest {
         var pinConfigured = false
         var screenTurnedOff = false
         var focusProbePid: Int? = null
+        var focusProbeOutput: BufferedReader? = null
         var focusProbeStopFile: String? = null
 
         try {
@@ -167,6 +168,7 @@ class ScreenOffVirtualDisplayE2ETest {
                 focusProbeStopFile!!,
                 45_000L,
             )
+            focusProbeOutput = focusProbe.first
             focusProbePid = focusProbe.second
             assertTrue(
                 "Shell ScreenOffFocus did not mount dsh-screen-off-focus while physical screen is off",
@@ -292,6 +294,7 @@ class ScreenOffVirtualDisplayE2ETest {
         } finally {
             focusProbeStopFile?.let { path -> runCatching { runShell(uiAutomation, "touch '$path'") } }
             focusProbePid?.let { pid -> runCatching { runShell(uiAutomation, "kill $pid") } }
+            runCatching { focusProbeOutput?.close() }
             runCatching { powerRig.shutdown() }
             runCatching { vd?.release() }
             runCatching { reader?.close() }
