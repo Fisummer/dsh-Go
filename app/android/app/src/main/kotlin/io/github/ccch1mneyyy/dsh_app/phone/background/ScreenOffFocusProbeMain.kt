@@ -1,7 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import android.annotation.SuppressLint
-import android.app.ActivityTaskManager
 import android.content.Context
 import android.os.Looper
 import android.os.Process
@@ -72,7 +71,7 @@ object ScreenOffFocusProbeMain {
     }
 
     private fun topPackage(displayId: Int): String? = runCatching {
-        val manager = ActivityTaskManager.getService()
+        val manager = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
         val method = manager.javaClass.methods.first {
             it.name == "getAllRootTaskInfosOnDisplay" && it.parameterTypes.size == 1
         }
