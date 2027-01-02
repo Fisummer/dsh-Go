@@ -413,9 +413,11 @@ class ScreenOffVirtualDisplayE2ETest {
         // whitespace and does NOT invoke a shell. Compound commands such as "id; ls" therefore
         // try to execute a binary literally named "id;". Start sh explicitly and feed its stdin.
         val pipes = uiAutomation.executeShellCommandRwe("sh")
-        val stdout = ParcelFileDescriptor.AutoCloseInputStream(pipes[1])
+        // AOSP contract is [stdout, stdin, stderr] (not [stdin, stdout, stderr]).
+        val stdout = ParcelFileDescriptor.AutoCloseInputStream(pipes[0])
+        val stdin = ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])
         val stderr = ParcelFileDescriptor.AutoCloseInputStream(pipes[2])
-        ParcelFileDescriptor.AutoCloseOutputStream(pipes[0]).use { input ->
+        stdin.use { input ->
             input.write((cmd + "\nexit\n").toByteArray(Charsets.UTF_8))
             input.flush()
         }
