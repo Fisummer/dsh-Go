@@ -33,11 +33,7 @@ internal class VirtualDisplayPowerRig(context: Context) {
         val pkg = if (Process.myUid() == Process.SHELL_UID) "com.android.shell" else privileged.packageName
         powerService?.let { DisplayWake(it, pkg) }
     }
-    private val ownGroupFlag: Int by lazy {
-        runCatching {
-            DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP").getInt(null)
-        }.getOrDefault(0)
-    }
+    private val ownGroupFlag: Int = 1 shl 11 // VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP (hidden SDK flag)
     private val windowManager: Any? by lazy {
         runCatching {
             val binder = Class.forName("android.os.ServiceManager")
