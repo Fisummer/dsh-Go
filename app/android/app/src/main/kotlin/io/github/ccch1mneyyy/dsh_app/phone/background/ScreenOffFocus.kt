@@ -220,13 +220,7 @@ internal class ScreenOffFocus(
             fun open(): Int? = synchronized(holderLock) {
                 closeLocked()
                 val dm = privileged.getSystemService(DisplayManager::class.java) ?: return null
-                val flags = try {
-                    BackgroundDisplayPurpose.SCREEN_OFF_FOCUS.flags { name ->
-                        DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-                    }
-                } catch (_: ReflectiveOperationException) {
-                    return null
-                }
+                val flags = BackgroundDisplayPurpose.SCREEN_OFF_FOCUS.flags()
                 val ir = ImageReader.newInstance(FOCUS_WIDTH, FOCUS_HEIGHT, PixelFormat.RGBA_8888, 1)
                 val created = try {
                     dm.createVirtualDisplay(DISPLAY_NAME, FOCUS_WIDTH, FOCUS_HEIGHT, FOCUS_DPI, ir.surface, flags)
