@@ -145,6 +145,20 @@ class ScreenOffVirtualDisplayE2ETest {
             val pinOut = runShell(uiAutomation, "locksettings set-pin 1234")
             pinConfigured = !pinOut.contains("Error", ignoreCase = true)
             runShell(uiAutomation, "settings put secure lock_screen_lock_after_timeout 0")
+
+            // Launch the real UID-2000 process before turning the physical screen off.
+            // UiAutomation.executeShellCommand can stop returning output after screen-off on
+            // emulator images, so the process waits internally for the screen-off transition.
+            focusProbeStopFile = "/data/local/tmp/dsh-focus-stop-${SystemClock.uptimeMillis()}"
+            focusProbeLogFile = "/data/local/tmp/dsh-focus-log-${SystemClock.uptimeMillis()}"
+            focusProbePid = startShellFocusProbe(
+                uiAutomation,
+                context.applicationInfo.sourceDir,
+                focusProbeStopFile!!,
+                focusProbeLogFile!!,
+                45_000L,
+            )
+
             runShell(uiAutomation, "input keyevent 223") // KEYCODE_SLEEP
 
             assertTrue(
@@ -173,21 +187,23 @@ class ScreenOffVirtualDisplayE2ETest {
             assertTrue(displayId > Display.DEFAULT_DISPLAY)
 
             // The instrumentation process remains app UID after adoptShellPermissionIdentity().
-            // Exercise the production ScreenOffFocus holder in a real app_process shell-UID process.
+            // The real UID-2000 probe was started before sleep and now observes screen-off itself.
             powerRig.onDisplayCreated(displayId, flags, trackScreenOffFocus = false)
-            focusProbeStopFile = "/data/local/tmp/dsh-focus-stop-${SystemClock.uptimeMillis()}"
-            focusProbeLogFile = "/data/local/tmp/dsh-focus-log-${SystemClock.uptimeMillis()}"
-            focusProbePid = startShellFocusProbe(
-                uiAutomation,
-                context.applicationInfo.sourceDir,
-                focusProbeStopFile!!,
-                focusProbeLogFile!!,
-                45_000L,
-            )
-            assertTrue(
-                "Shell ScreenOffFocus did not mount dsh-screen-off-focus while physical screen is off",
-                waitUntil(4_000L) { dm.displays.any { it.name == ScreenOffFocus.DISPLAY_NAME } },
-            )
+            val focusMounted = waitUntil(8_000L) {
+                dm.displays.any { it.name == ScreenOffFocus.DISPLAY_NAME }
+            }
+            if (!focusMounted) {
+                // Wake first, then retrieve the shell process log; do not issue shell commands
+                // while the physical display is off.
+                runCatching { runShell(uiAutomation, "input keyevent 224") }
+                screenTurnedOff = false
+                val probeLog = runCatching {
+                    runShell(uiAutomation, "cat '$focusProbeLogFile' 2>/dev/null")
+                }.getOrDefault("<probe log unavailable>")
+                throw AssertionError(
+                    "Shell ScreenOffFocus did not mount. pid=$focusProbePid log=$probeLog",
+                )
+            }
 
             // 3. Launch target Activity onto the virtual display while phone is screen-off & PIN-locked.
             powerRig.beforeUse(displayId)
@@ -332,36 +348,25 @@ class ScreenOffVirtualDisplayE2ETest {
     ): Int {
         assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
-        // executeShellCommand runs a shell command, but an explicit child shell keeps the
-        // background job and PID expansion in the same shell even on toybox sh variants.
-        val launch = "sh -c \"CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs > '$logFile' 2>&1 < /dev/null & echo \\$!\""
         val preflight = runShell(
             uiAutomation,
             "id; ls -l '$apkPath'; command -v app_process; echo DSH_SHELL_PREFLIGHT_OK",
         )
-        assertTrue("Shell preflight failed before app_process launch: $preflight",
+        assertTrue("Shell preflight failed before screen-off: $preflight",
             preflight.contains("DSH_SHELL_PREFLIGHT_OK"))
+        assertTrue("Shell preflight did not confirm uid 2000: $preflight",
+            preflight.lineSequence().any { it.contains("uid=2000") })
+
+        // executeShellCommand's shell expands $! and returns the child PID. The app_process
+        // redirects all output to a file and waits internally for the physical screen-off event.
+        val launch = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs > '$logFile' 2>&1 < /dev/null & echo ${'$'}!"
         val launchOutput = runShell(uiAutomation, launch).trim()
-        val pid = launchOutput.lineSequence().lastOrNull()?.toIntOrNull()
+        return launchOutput.lineSequence().lastOrNull()?.toIntOrNull()
             ?: throw AssertionError(
-                "Unable to launch shell ScreenOffFocus app_process. command=$launch; " +
-                    "preflight=$preflight; launchOutput=$launchOutput; " +
-                    "log=${runShell(uiAutomation, "cat '$logFile' 2>/dev/null")}; " +
-                    "processes=${runShell(uiAutomation, "ps -A | grep -E 'app_process|dsh'")}",
+                "Unable to launch UID-2000 ScreenOffFocus app_process before screen-off. " +
+                    "preflight=$preflight launchOutput=$launchOutput " +
+                    "log=${runCatching { runShell(uiAutomation, "cat '$logFile' 2>/dev/null") }.getOrDefault("")}",
             )
-        val deadline = SystemClock.uptimeMillis() + 8_000L
-        var output = ""
-        while (SystemClock.uptimeMillis() < deadline) {
-            output = runShell(uiAutomation, "cat '$logFile' 2>/dev/null")
-            if (output.contains("DSH_FOCUS_MOUNTED")) return pid
-            if (output.contains("DSH_FOCUS_ERROR")) {
-                runCatching { runShell(uiAutomation, "kill $pid") }
-                throw AssertionError("Shell ScreenOffFocus probe failed: $output")
-            }
-            SystemClock.sleep(200L)
-        }
-        runCatching { runShell(uiAutomation, "kill $pid") }
-        throw AssertionError("Shell ScreenOffFocus probe did not mount within timeout. Output: $output")
     }
 
     private fun displayTreeContains(uiAutomation: UiAutomation, displayId: Int, needle: String): Boolean {
