@@ -20,6 +20,7 @@ abstract class SyncBackgroundSources : DefaultTask() {
             "DisplayWake.kt",
             "DisplayAwake.kt",
             "ScreenOffFocus.kt",
+            "PrivilegedShellContext.kt",
             "VirtualDisplayPowerRig.kt",
         )
         val outPkg = outputDir.get().asFile.resolve("io/github/ccch1mneyyy/dsh_app/phone/background")
