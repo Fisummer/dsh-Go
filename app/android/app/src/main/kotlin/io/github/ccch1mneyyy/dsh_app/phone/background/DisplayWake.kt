@@ -28,17 +28,21 @@ internal class DisplayWake(
             Int::class.javaPrimitiveType,
         )
         val aidl = runCatching { Class.forName("android.os.IPowerManager") }.getOrNull()
-        if (aidl != null && aidl.isInstance(service)) {
-            aidl.getMethod("wakeUpWithDisplayId", *signature)
+        val candidate = if (aidl != null && aidl.isInstance(service)) {
+            aidl.methods.firstOrNull {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
+            } ?: aidl.declaredMethods.firstOrNull {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
+            }
         } else {
-            val candidate = service.javaClass.methods.firstOrNull {
+            service.javaClass.methods.firstOrNull {
                 it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
             } ?: service.javaClass.declaredMethods.firstOrNull {
                 it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
-            } ?: throw NoSuchMethodException("wakeUpWithDisplayId")
-            candidate.isAccessible = true
-            candidate
-        }
+            }
+        } ?: throw NoSuchMethodException("wakeUpWithDisplayId")
+        runCatching { candidate.isAccessible = true }
+        candidate
     }.getOrNull()
 
     val available: Boolean get() = method != null
