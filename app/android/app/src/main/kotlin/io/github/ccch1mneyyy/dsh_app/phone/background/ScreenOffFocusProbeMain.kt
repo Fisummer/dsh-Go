@@ -28,6 +28,20 @@ object ScreenOffFocusProbeMain {
         val stopFile = args.getOrNull(0)?.let(::File)
         val holdMs = args.getOrNull(1)?.toLongOrNull()?.coerceIn(1_000L, 60_000L) ?: 30_000L
         val shell = PrivilegedShellContext.wrapIfShell(systemContext())
+
+        // Start this process while the device is still interactive. It waits here for the
+        // physical default display to turn off, avoiding UiAutomation shell calls after screen-off.
+        val screenOffDeadline = SystemClock.uptimeMillis() + 30_000L
+        while (MainDisplayState.isOn(shell) && stopFile?.exists() != true &&
+            SystemClock.uptimeMillis() < screenOffDeadline
+        ) {
+            SystemClock.sleep(100L)
+        }
+        if (MainDisplayState.isOn(shell) || stopFile?.exists() == true) {
+            System.err.println("DSH_FOCUS_ERROR screen_off_not_observed uid=${Process.myUid()}")
+            System.err.flush()
+            return
+        }
         val awake = DisplayAwake(
             poke = { _, _ -> },
             mainOn = { MainDisplayState.isOn(shell) },
