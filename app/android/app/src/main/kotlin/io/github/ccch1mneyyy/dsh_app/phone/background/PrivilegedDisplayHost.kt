@@ -42,9 +42,10 @@ internal data class HostedRelease(val owner: String, val neverCreated: Boolean, 
 internal class PrivilegedDisplayHost(private val context: Context) {
     val peerInstance: String = java.util.UUID.randomUUID().toString()
     private val trees = PrivilegedTreeAccess(context)
-    private val legacy = PrivilegedDisplayCore(context, trees)
+    private val powerRig = VirtualDisplayPowerRig(context)
+    private val legacy = PrivilegedDisplayCore(context, trees, powerRig = powerRig)
     private val scopes = OwnerScopes<PrivilegedDisplayCore, HostedRelease>()
-    private val skydive = SkydiveStreamSession(context)
+    private val skydive = SkydiveStreamSession(context, powerRig)
 
     fun handle(request: Bundle): Bundle {
         val op = request.get(Proto.OP) as? String ?: return failure("invalidArguments")
@@ -57,7 +58,10 @@ internal class PrivilegedDisplayHost(private val context: Context) {
         }
         if (op in SKYDIVE_OPS) return skydive.handle(op, request)
         if (op == Proto.OP_DESTROY || op == Proto.OP_GRANT_SECURE_SETTINGS) {
-            if (op == Proto.OP_DESTROY) runCatching { skydive.stop() }
+            if (op == Proto.OP_DESTROY) {
+                runCatching { skydive.stop() }
+                runCatching { powerRig.shutdown() }
+            }
             scopes.enterGlobal()?.let { return failure(it) }
             return try {
                 if (!trees.ready() || op == Proto.OP_GRANT_SECURE_SETTINGS && legacy.hasResources()) failure("releasePending")
@@ -84,7 +88,7 @@ internal class PrivilegedDisplayHost(private val context: Context) {
         if (handoff && inner.keySet() != setOf(Proto.OP, Proto.OWNER)) return failure("invalidArguments")
         val entry = scopes.enter(owner, opening && initial != null, initial?.maintenance == true,
             op == Proto.OP_RELEASE, handoff) {
-            PrivilegedDisplayCore(context, trees, checkNotNull(initial))
+            PrivilegedDisplayCore(context, trees, checkNotNull(initial), powerRig)
         }
         val response = when (entry) {
             is OwnerScopes.Entry.Refused -> failure(if (opening && initial == null) "invalidArguments" else entry.code).apply {

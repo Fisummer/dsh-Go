@@ -66,7 +66,10 @@ import kotlin.math.pow
  *   MediaProjection) and injects ultra-low-latency InputManager / IClipboard / ATMS operations
  *   directly against `Display.DEFAULT_DISPLAY`.
  */
-internal class SkydiveStreamSession(private val context: Context) {
+internal class SkydiveStreamSession(
+    private val context: Context,
+    private val powerRig: VirtualDisplayPowerRig = VirtualDisplayPowerRig(context),
+) {
 
     private data class StreamPacket(val flags: Int, val ptsUs: Long, val data: ByteArray)
 
@@ -181,10 +184,9 @@ internal class SkydiveStreamSession(private val context: Context) {
         if (mode != MODE_BACKGROUND_VIRTUAL && mode != MODE_MAIN_PRIVILEGED) {
             throw SessionFault("invalidArguments", "unsupported mode: $mode")
         }
-        val locked = runCatching { isKeyguardLocked() }.getOrDefault(false)
-        if (locked) throw SessionFault("locked")
-
         if (mode == MODE_MAIN_PRIVILEGED) {
+            val locked = runCatching { isKeyguardLocked() }.getOrDefault(false)
+            if (locked) throw SessionFault("locked")
             active = true
             activeMode = MODE_MAIN_PRIVILEGED
             targetDisplayId = Display.DEFAULT_DISPLAY
@@ -220,15 +222,8 @@ internal class SkydiveStreamSession(private val context: Context) {
         val initialPkg = request.getString(Proto.SKYDIVE_INITIAL_PKG)?.trim().orEmpty()
         val denyPackages = request.getStringArrayList(Proto.SKYDIVE_DENY_PACKAGES)?.toSet().orEmpty()
 
-        val flags = try {
-            // TARGET_SELF_CHECK flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | TRUSTED |
-            // OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED | DESTROY_CONTENT_ON_REMOVAL (no SECURE).
-            BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags { name ->
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-            }
-        } catch (_: ReflectiveOperationException) {
-            throw SessionFault("displayUnsupported", "virtual display flags unavailable")
-        }
+        // Use the centralized platform flag values; hidden SDK fields are not reflectable on AOSP.
+        val flags = BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags()
 
         val token = randomHex(32)
         val expectedUid = expectedAppUid()
@@ -289,6 +284,7 @@ internal class SkydiveStreamSession(private val context: Context) {
                 throw SessionFault("displayUnsupported", "invalid virtual display")
             }
             runCatching { setImePolicyHide(displayId) }
+            powerRig.onDisplayCreated(displayId, flags)
 
             // Dual-stack listener: abstract LocalServerSocket + 127.0.0.1 TCP fallback for SELinux EACCES.
             for (attempt in 0 until 3) {
@@ -381,7 +377,9 @@ internal class SkydiveStreamSession(private val context: Context) {
         }
 
         val vd = virtualDisplay
+        val releasingId = vd?.display?.displayId
         virtualDisplay = null
+        powerRig.onDisplayReleased(releasingId)
         runCatching { vd?.release() }
 
         val codec = encoder
@@ -416,12 +414,13 @@ internal class SkydiveStreamSession(private val context: Context) {
     private fun handleStatus(): Bundle {
         val isActive = active
         val dispId = targetDisplayId
-        val locked = runCatching { isKeyguardLocked() }.getOrDefault(false)
+        val mode = activeMode
+        val locked = if (mode == MODE_BACKGROUND_VIRTUAL) false else runCatching { isKeyguardLocked() }.getOrDefault(false)
         val topPkg = if (isActive && dispId >= 0) queryTopPackage(dispId) else null
         return Bundle().apply {
             putBoolean(Proto.OK, true)
             putBoolean(Proto.SKYDIVE_ACTIVE, isActive)
-            activeMode?.let { putString(Proto.SKYDIVE_MODE, it) }
+            mode?.let { putString(Proto.SKYDIVE_MODE, it) }
             if (dispId >= 0) putInt(Proto.DISPLAY_ID, dispId)
             putInt(Proto.SKYDIVE_WIDTH, streamWidth)
             putInt(Proto.SKYDIVE_HEIGHT, streamHeight)
@@ -500,7 +499,9 @@ internal class SkydiveStreamSession(private val context: Context) {
     private fun handleLaunch(request: Bundle): Bundle = synchronized(inputLock) {
         val gen = sessionGen.get()
         if (!active || targetDisplayId < 0) throw SessionFault("notActive")
-        if (runCatching { isKeyguardLocked() }.getOrDefault(false)) throw SessionFault("locked")
+        if (activeMode != MODE_BACKGROUND_VIRTUAL && runCatching { isKeyguardLocked() }.getOrDefault(false)) {
+            throw SessionFault("locked")
+        }
 
         val query = request.getString(Proto.SKYDIVE_APP_QUERY)?.trim().orEmpty()
         if (query.isEmpty()) throw SessionFault("invalidArguments")
@@ -540,7 +541,9 @@ internal class SkydiveStreamSession(private val context: Context) {
             drag.cancel()
             return@synchronized Bundle().apply { putBoolean(Proto.OK, true) }
         }
-        if (runCatching { isKeyguardLocked() }.getOrDefault(false)) throw SessionFault("locked")
+        if (activeMode != MODE_BACKGROUND_VIRTUAL && runCatching { isKeyguardLocked() }.getOrDefault(false)) {
+            throw SessionFault("locked")
+        }
 
         when (action) {
             "tap" -> {
@@ -1163,15 +1166,27 @@ internal class SkydiveStreamSession(private val context: Context) {
     @SuppressLint("BlockedPrivateApi")
     private fun injectEvent(displayId: Int, event: InputEvent) {
         try {
-            setDisplayIdMethod.invoke(event, displayId)
-            val accepted = injectInputEventMethod.invoke(inputManager, event, INJECT_MODE_WAIT_FOR_FINISH) == true
+            val targetUid = if (displayId > Display.DEFAULT_DISPLAY && event is KeyEvent) {
+                queryTopPackage(displayId)?.let { pkg ->
+                    runCatching { privileged.packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()
+                }
+            } else null
+            val accepted = powerRig.injectInput(
+                manager = inputManager,
+                event = event,
+                displayId = displayId,
+                mode = INJECT_MODE_WAIT_FOR_FINISH,
+                targetUid = targetUid,
+            )
             if (!accepted) throw SessionFault("inputRejected")
-        } catch (e: InvocationTargetException) {
-            val cause = e.targetException
-            if (cause is SecurityException) throw cause
-            throw SessionFault("inputFailed", cause?.message)
+        } catch (e: SecurityException) {
+            throw e
         } catch (e: ReflectiveOperationException) {
             throw SessionFault("inputApiUnavailable", e.message)
+        } catch (e: SessionFault) {
+            throw e
+        } catch (e: Throwable) {
+            throw SessionFault("inputFailed", e.message)
         }
     }
 
@@ -1196,6 +1211,7 @@ internal class SkydiveStreamSession(private val context: Context) {
         intent.addFlags(flags)
         val options = ActivityOptions.makeBasic().apply { launchDisplayId = display.displayId }.toBundle()
         val launchCtx = if (display.displayId > Display.DEFAULT_DISPLAY) {
+            powerRig.beforeUse(display.displayId)
             privileged.createDisplayContext(display)
         } else {
             privileged

@@ -284,6 +284,19 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- Inert focus anchor hosted only on dsh-screen-off-focus while physical screen is off. -->
+        <activity
+            android:name=".phone.background.ScreenOffFocusActivity"
+            android:exported="true"
+            android:permission="android.permission.INJECT_EVENTS"
+            android:launchMode="standard"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:stateNotNeeded="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Local self-check only: App UID starts this fixed inert target on its leased display. -->
         <activity
             android:name=".phone.selfcheck.PhoneSelfCheckTargetActivity"

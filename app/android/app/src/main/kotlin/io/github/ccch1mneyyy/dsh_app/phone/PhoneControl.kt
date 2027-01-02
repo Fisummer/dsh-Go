@@ -257,7 +257,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         journal = taskJournal,
         trace = trace,
         backgroundCapacity = { background.parallelism().effectiveLimit },
-        recoveryReady = { isEnabled() && !isLocked() },
+        recoveryReady = { isEnabled() && (!isLocked() || (existingBackground()?.parallelism()?.effectiveLimit ?: 0) > 0) },
         prepareBackground = { task, owner -> background.prepareForTask(owner) { task.tasks.isCurrent(owner) } },
         startSkillScope = skillRuns::start,
         completeSkillScope = skillRuns::complete,
@@ -434,7 +434,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             bg.onStatusChanged = { ticker.execute { sessions.backgroundCapacityChanged() } }
             bg.onPreviewChanged = { main.post { if (previewLazy.isInitialized()) preview.refresh() } }
             bg.localOcrAllowed = { target ->
-                isEnabled() && !isLocked() && target.packageName != app.packageName &&
+                isEnabled() && target.packageName != app.packageName &&
                     target.packageName !in policies().denyPackages
             }
         }
@@ -466,7 +466,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private val previewLazy: Lazy<BackgroundPreview> = lazy {
         BackgroundPreview(app, { taskId -> existingBackground()?.previewTarget(taskId) }, { taskId ->
             val task = sessions.task(taskId)?.tasks?.snapshot()
-            task?.active == true && task.id == taskId && !isLocked()
+            task?.active == true && task.id == taskId
         }, ::emitStatus)
     }
     val preview: BackgroundPreview by previewLazy
@@ -1069,15 +1069,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 if (intent.action != Intent.ACTION_SCREEN_OFF) return
                 stopSelfChecks()
                 if (previewLazy.isInitialized()) preview.refresh()
-                val bg = existingBackground()
-                if (bg != null) {
-                    bg.requestInterrupt {
-                        sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF) // l10n:keep agent stop reason
-                    }
-                    cleanupIo.execute { bg.finishInterrupt() }
-                } else {
-                    sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF) // l10n:keep agent stop reason
-                }
+                sessions.stopMainScreenTasks("熄屏", PhoneTasks.StopSource.SCREEN_OFF) // l10n:keep agent stop reason
             }
         }
         return try {
@@ -1494,7 +1486,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
 
     override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) {
         stopSelfChecks()
-        sessions.stopAll(reason, source)
+        if (source == PhoneTasks.StopSource.SCREEN_OFF) {
+            sessions.stopMainScreenTasks(reason, source)
+        } else {
+            sessions.stopAll(reason, source)
+        }
     }
 
     override fun onAccessibilityChanged(connected: Boolean) {
@@ -1521,8 +1517,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
 
     override fun isLocked(): Boolean {
         val km = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-        return km.isKeyguardLocked || !power.isInteractive
+        return km.isKeyguardLocked || !io.github.ccch1mneyyy.dsh_app.phone.background.MainDisplayState.isOn(app)
     }
 
     private val tracedGate by lazy { PhoneTraceGate(trace, tasks, prompts) }

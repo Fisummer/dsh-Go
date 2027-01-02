@@ -85,6 +85,7 @@ class PrivilegedDisplayCore internal constructor(
     private val context: Context,
     private val trees: PrivilegedTreeAccess,
     private val hosted: HostedScope? = null,
+    private val powerRig: VirtualDisplayPowerRig = VirtualDisplayPowerRig(context),
 ) {
 
     // Guarded by lock, one recent frame only; never a permission to drive coordinates.
@@ -377,7 +378,6 @@ class PrivilegedDisplayCore internal constructor(
         }
         if (strictOwner && displayApiReleased) throw Fault("releasePending")
         if (strictOwner && (readerAllocationUncertain || display == null && (displayCreationAttempted || reader != null || pendingReader != null))) throw Fault("releaseUnconfirmed")
-        if (isKeyguardLocked()) throw Fault("locked")
         val pkg = request.getString(Proto.PKG).orEmpty()
         if (!PACKAGE.matches(pkg)) throw Fault("invalidArguments")
         val opening = op == Proto.OP_CREATE || op == Proto.OP_LAUNCH
@@ -521,7 +521,6 @@ class PrivilegedDisplayCore internal constructor(
         if (owner != parsed.owner || !strictOwner || selfCheckOwner) throw Fault("identityChanged")
         sequence.enter(parsed)?.let { throw Fault(it) }
         if (Build.VERSION.SDK_INT < 34) throw Fault("targetUnavailable")
-        if (isKeyguardLocked()) throw Fault("locked")
         when (parsed.step) {
             SelfCheckTargetRequest.Step.CREATE -> {
                 targetMain?.sample(SelfCheckMainSamples.Slot.BEFORE_CREATE)?.let { writeMainSample(it, response) }
@@ -769,7 +768,6 @@ class PrivilegedDisplayCore internal constructor(
         val actual = display?.display ?: throw Fault("displayMissing")
         if (!actual.isValid || actual.displayId <= Display.DEFAULT_DISPLAY || targetSequence == null)
             throw Fault("targetChanged")
-        if (isKeyguardLocked()) throw Fault("locked")
         val rows = rootTasksMethod.invoke(taskManager, actual.displayId) as? List<*> ?: throw Fault("targetUnavailable")
         if (rows.any { !rootTaskInfoType.isInstance(it) }) throw Fault("targetUnavailable")
         if (rows.isEmpty()) throw Fault("targetUnavailable")
@@ -850,7 +848,6 @@ class PrivilegedDisplayCore internal constructor(
         displayCreationAttempted = false
         displayApiReleased = false
         visualObservation = null
-        if (isKeyguardLocked()) throw Fault("locked")
         createDisplay(Bundle().apply {
             putInt(Proto.SHORT_SIDE, 360)
             putInt(Proto.ASPECT_W, 9)
@@ -913,13 +910,8 @@ class PrivilegedDisplayCore internal constructor(
         val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         pendingReader = ir
         try {
-            // Every flag must resolve; never silently make a focus-stealing display on an old ROM.
-            // SECURE is deliberately not requested, so protected content stays protected.
-            val flags = try {
-                purpose.flags { name ->
-                    DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-                }
-            } catch (_: ReflectiveOperationException) { throw Fault("displayUnsupported") }
+            // Hidden VirtualDisplay flag fields are absent from public AOSP SDK classes.
+            val flags = purpose.flags()
             actionDeadline?.check()
             displayCreationAttempted = true
             probeDisplay = purpose == BackgroundDisplayPurpose.INPUT_PROBE
@@ -931,10 +923,17 @@ class PrivilegedDisplayCore internal constructor(
             width = w; height = h
             // Keep the virtual display's keyboard off the main screen: IME policy HIDE.
             runCatching { setImePolicyHide(vd.display.displayId) }
+            powerRig.onDisplayCreated(
+                vd.display.displayId,
+                flags,
+                trackScreenOffFocus = purpose != BackgroundDisplayPurpose.SCREEN_OFF_FOCUS,
+            )
         } catch (e: Throwable) {
             // Undo this attempt (nothing was launched on it) so it does not hold back the next
             // open. Only a handle that would not close stays, for the owner's release to settle.
+            val failedDisplayId = releasingDisplayId
             if (runCatching { display?.release(); (reader ?: pendingReader)?.close() }.isSuccess) {
+                powerRig.onDisplayReleased(failedDisplayId)
                 display = null; reader = null; pendingReader = null
                 releasingDisplayId = null; displayCreationAttempted = false
             }
@@ -1093,6 +1092,7 @@ class PrivilegedDisplayCore internal constructor(
             resolveLaunch(pkg, PhoneAppIdentity(pkg, target.uid))
             actionDeadline?.check()
             if (!current.inFront) {
+                powerRig.beforeUse(id)
                 actionDeadline?.beforeAction()
                 try { activities.moveTaskToFront(current.id, 0) }
                 catch (_: SecurityException) { throw Fault("launchDenied") }
@@ -1122,6 +1122,7 @@ class PrivilegedDisplayCore internal constructor(
             val launchOptions = options.toBundle()
             if (existingOpenTask(id, pkg, target.uid) != null) throw Fault("launchUnconfirmed")
             resolveLaunch(pkg, PhoneAppIdentity(pkg, target.uid))
+            powerRig.beforeUse(id)
             actionDeadline?.beforeAction()
             pending.send(privileged, 0, null, null, null, null, launchOptions)
         } catch (_: SecurityException) { throw Fault("launchDenied") }
@@ -1184,6 +1185,7 @@ class PrivilegedDisplayCore internal constructor(
             closeReaders()
         } else {
             val displayId = releasingDisplayId ?: throw Fault("releaseUnconfirmed")
+            powerRig.onDisplayReleased(displayId)
             if (!displayApiReleased) {
                 val original = display ?: throw Fault("releaseUnconfirmed")
                 // Task displays omit DESTROY_CONTENT_ON_REMOVAL so unexpected removal does not discard work.
@@ -1700,8 +1702,7 @@ class PrivilegedDisplayCore internal constructor(
             if (!enabled) stopPreview()
             else {
                 preview.configure(true)
-                if (isKeyguardLocked()) preview.protect()
-                else if (pendingReader == null && !readerAllocationUncertain) preview.begin(
+                if (pendingReader == null && !readerAllocationUncertain) preview.begin(
                     SystemClock.uptimeMillis(), request.getBoolean(Proto.PREVIEW_HD),
                 )?.let { ticket ->
                     val worker = previewWorker.acquire()
@@ -1766,7 +1767,6 @@ class PrivilegedDisplayCore internal constructor(
             if (!lock.tryLock()) return
             try {
                 if (!preview.current(ticket) || pendingReader != null || readerAllocationUncertain) return
-                if (isKeyguardLocked()) { preview.protect(); return }
                 val image = reader?.acquireLatestImage()
                 if (image != null) try {
                     val plane = image.planes.singleOrNull() ?: throw Fault("screenshotFailed")
@@ -2386,7 +2386,6 @@ class PrivilegedDisplayCore internal constructor(
 
     private fun navigationIdentity(expected: PhoneAppIdentity, app: BackgroundNavigationProtocol.Installation): Map<String, String> {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
-        if (isKeyguardLocked()) throw Fault("locked")
         requireShown(expected.packageName, expected.uid)
         // A recorded route replays only on the exact install it was recorded on.
         val installed = io.github.ccch1mneyyy.dsh_app.phone.a11y.MarkorNavigation.installed(privileged)
@@ -2792,17 +2791,19 @@ class PrivilegedDisplayCore internal constructor(
         // WAIT_FOR_FINISH can time out after the event was delivered. A false result is
         // not proof of rejection: never replay the same event with another mode.
         val accepted = try {
-            InputEvent::class.java.getDeclaredMethod("setDisplayId", Int::class.javaPrimitiveType)
-                .apply { isAccessible = true }.invoke(event, id)
             // Android 17 removed InputManager.getInstance(); the Context service works on every version.
             val manager = privileged.getSystemService(InputManager::class.java)
-            val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+            val targetUid = if (event is KeyEvent) shownApp()?.uid else null
             // Only the first DOWN receives this gate. An admitted gesture keeps its MOVE/UP.
-            actionDeadline?.beforeAction()
-            inject.invoke(manager, event, if (waitForFinish) 2 else 0) == true
-        } catch (e: InvocationTargetException) {
-            throw e.targetException // the system's own answer, e.g. SecurityException
-        } catch (_: ReflectiveOperationException) {
+            powerRig.injectInput(
+                manager = manager,
+                event = event,
+                displayId = id,
+                mode = if (waitForFinish) 2 else 0,
+                targetUid = targetUid,
+                beforeInvoke = { actionDeadline?.beforeAction() },
+            )
+        } catch (e: ReflectiveOperationException) {
             throw Fault("inputApiUnavailable") // the hidden API is missing or blocked here
         }
         // Only the gate uses ASYNC: its window receipt, not this boolean, decides delivery.

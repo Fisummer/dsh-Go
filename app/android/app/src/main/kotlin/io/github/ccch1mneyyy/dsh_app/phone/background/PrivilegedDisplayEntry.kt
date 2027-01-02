@@ -19,7 +19,7 @@ import android.os.Process
  */
 @androidx.annotation.Keep
 class PrivilegedDisplayService(context: Context) : IPrivilegedDisplay.Stub() {
-    private val core = PrivilegedDisplayHost(context)
+    private val core = PrivilegedDisplayHost(PrivilegedShellContext.wrapIfShell(context))
     private val appUid = context.applicationInfo.uid
     private val calls = PrivilegedCalls(3)
 
@@ -81,7 +81,7 @@ object PrivilegedDisplayMain {
     fun main(args: Array<String>) {
         // ActivityThread.systemMain() constructs Handlers, so prepare before systemContext().
         if (Looper.myLooper() == null) Looper.prepareMainLooper()
-        val context = systemContext()
+        val context = PrivilegedShellContext.wrapIfShell(systemContext())
         val core = PrivilegedDisplayHost(context)
         System.err.println("DSH_VDISPLAY_READY uid=${Process.myUid()} rev=${Proto.REVISION}")
         System.err.flush()

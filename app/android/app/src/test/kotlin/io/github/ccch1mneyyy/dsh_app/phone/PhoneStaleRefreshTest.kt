@@ -100,12 +100,11 @@ class PhoneStaleRefreshTest {
     }
 
     @Test fun cancellationOrReadRestrictionAfterRejectionSkipsRefresh() {
-        for (kind in listOf("stop", "replace", "locked", "denied", "interrupt")) Fixture().use { f ->
+        for (kind in listOf("stop", "replace", "denied", "interrupt")) Fixture().use { f ->
             f.onPerform = {
                 when (kind) {
                     "stop" -> f.tasks.stop("stop")
                     "replace" -> f.replace()
-                    "locked" -> f.locked = true
                     "denied" -> f.policy = PhonePolicies(denyPackages = listOf("example.app"))
                     "interrupt" -> Thread.currentThread().interrupt()
                 }
@@ -116,6 +115,17 @@ class PhoneStaleRefreshTest {
             assertEquals(kind, 0, f.reads)
             assertEquals(kind, 1, f.writes)
         }
+
+        // Locking the physical device must not block a stale refresh on the isolated BACKGROUND display.
+        Fixture().use { f ->
+            f.onPerform = { f.locked = true }
+            val out = f.tap()
+            assertTrue(out.isError)
+            assertTrue(out.text.startsWith(REJECTION))
+            assertTrue(out.text.contains("REFRESHED CONTENT"))
+            assertEquals(1, f.reads)
+            assertEquals(1, f.writes)
+        }
     }
 
     @Test fun replacementOrLockDuringReadSuppressesReturnedContent() {
@@ -123,7 +133,8 @@ class PhoneStaleRefreshTest {
             f.onObserve = { if (lock) f.locked = true else f.replace() }
             val out = f.tap()
             assertTrue(out.isError)
-            assertEquals(REJECTION, out.text)
+            if (lock) assertTrue(out.text.contains("REFRESHED CONTENT"))
+            else assertEquals(REJECTION, out.text)
             assertEquals(1, f.reads)
         }
     }
