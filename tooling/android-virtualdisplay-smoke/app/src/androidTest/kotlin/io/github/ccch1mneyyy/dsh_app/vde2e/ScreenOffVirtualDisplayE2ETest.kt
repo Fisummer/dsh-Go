@@ -165,7 +165,7 @@ class ScreenOffVirtualDisplayE2ETest {
             focusProbeStopFile = "/data/local/tmp/dsh-focus-stop-${SystemClock.uptimeMillis()}"
             val focusProbe = startShellFocusProbe(
                 uiAutomation,
-                context.packageName,
+                context.applicationInfo.sourceDir,
                 focusProbeStopFile!!,
                 45_000L,
             )
@@ -312,16 +312,11 @@ class ScreenOffVirtualDisplayE2ETest {
 
     private fun startShellFocusProbe(
         uiAutomation: UiAutomation,
-        packageName: String,
+        apkPath: String,
         stopFile: String,
         holdMs: Long,
     ): Pair<BufferedReader, Int> {
-        val apkPath = runShell(uiAutomation, "pm path '$packageName'")
-            .lineSequence()
-            .firstOrNull { it.startsWith("package:") }
-            ?.removePrefix("package:")
-            ?.trim()
-            ?: throw AssertionError("Unable to resolve installed APK path for app_process")
+        assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
         val command = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs"
         val pfd = uiAutomation.executeShellCommand(command)
