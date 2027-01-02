@@ -319,12 +319,18 @@ class ScreenOffVirtualDisplayE2ETest {
     ): Int {
         assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
+        val pidFile = "$logFile.pid"
         val command = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs"
-        // Detach the process and capture its output to a file. Reading a live executeShellCommand
-        // pipe with readLine() can block forever before a timeout check gets control.
-        val launch = "rm -f '$logFile'; nohup sh -c \"$command\" > '$logFile' 2>&1 < /dev/null & echo \$!"
-        val pid = runShell(uiAutomation, launch).trim().lineSequence().lastOrNull()?.toIntOrNull()
-            ?: throw AssertionError("Unable to launch shell ScreenOffFocus app_process: ${runShell(uiAutomation, "cat '$logFile'")}")
+        // Avoid relying on nohup being installed in every AOSP emulator image. Detach the child
+        // and redirect stdin/stdout/stderr so executeShellCommand can return immediately.
+        val launch = "rm -f '$logFile' '$pidFile'; ( $command > '$logFile' 2>&1 < /dev/null & echo \\$! > '$pidFile' ); cat '$pidFile'"
+        val launchOutput = runShell(uiAutomation, launch).trim()
+        val pid = launchOutput.lineSequence().lastOrNull()?.toIntOrNull()
+            ?: throw AssertionError(
+                "Unable to launch shell ScreenOffFocus app_process. launchOutput=$launchOutput; " +
+                    "log=${runShell(uiAutomation, "cat '$logFile' 2>/dev/null")}; " +
+                    "processes=${runShell(uiAutomation, "ps -A | grep -E 'app_process|dsh'")}",
+            )
         val deadline = SystemClock.uptimeMillis() + 8_000L
         var output = ""
         while (SystemClock.uptimeMillis() < deadline) {
