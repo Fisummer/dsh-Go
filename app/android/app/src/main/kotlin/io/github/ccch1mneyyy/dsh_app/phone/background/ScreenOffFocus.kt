@@ -12,6 +12,7 @@ import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
@@ -260,6 +261,25 @@ internal class ScreenOffFocus(
                 runCatching { oldReader?.close() }
             }
 
+            private fun startActivityAsShell(intent: Intent, options: Bundle): Boolean = runCatching {
+                val manager = Class.forName("android.app.ActivityTaskManager")
+                    .getMethod("getService").invoke(null)
+                val method = manager.javaClass.methods.firstOrNull {
+                    it.name == "startActivityAsUser" && it.parameterTypes.size in 11..12
+                } ?: return@runCatching false
+                val head = if (method.parameterTypes.size == 12) {
+                    arrayOf<Any?>(null, PrivilegedShellContext.SHELL_PACKAGE, null)
+                } else {
+                    arrayOf<Any?>(null, PrivilegedShellContext.SHELL_PACKAGE)
+                }
+                // API 11+: caller, callingPackage, callingFeatureId, intent, resolvedType,
+                // resultTo, resultWho, requestCode, flags, profilerInfo, options, userId.
+                val args = arrayOf(
+                    *head, intent, null, null, null, 0, 0, null, options, -2,
+                )
+                (method.invoke(manager, *args) as? Int)?.let { it >= 0 } ?: false
+            }.getOrDefault(false)
+
             private fun launchFocusActivity(targetDisplay: Display): Boolean {
                 val id = targetDisplay.displayId
                 val intent = Intent().apply {
@@ -279,25 +299,32 @@ internal class ScreenOffFocus(
                             .invoke(this, BAL_ALLOWED)
                     }
                 }
-                val displayContext = privileged.createDisplayContext(targetDisplay)
                 val optionsBundle = options.toBundle()
-                var pending: PendingIntent? = null
-                val sent = try {
-                    pending = PendingIntent.getActivity(
-                        displayContext,
-                        id,
-                        intent,
-                        PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                    pending.send(privileged, 0, null, null, null, null, optionsBundle)
-                    true
-                } catch (_: Throwable) {
-                    runCatching {
-                        displayContext.startActivity(intent, optionsBundle)
+                // Mika starts the focus anchor through IActivityTaskManager as the real shell
+                // caller. PendingIntent/context launch is only a fallback for non-shell test
+                // contexts; it is not equivalent to shell UID execution.
+                val sent = if (Process.myUid() == PrivilegedShellContext.SHELL_UID) {
+                    startActivityAsShell(intent, optionsBundle)
+                } else {
+                    val displayContext = privileged.createDisplayContext(targetDisplay)
+                    var pending: PendingIntent? = null
+                    try {
+                        pending = PendingIntent.getActivity(
+                            displayContext,
+                            id,
+                            intent,
+                            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
+                        )
+                        pending.send(privileged, 0, null, null, null, null, optionsBundle)
                         true
-                    }.getOrDefault(false)
-                } finally {
-                    pending?.let { runCatching { it.cancel() } }
+                    } catch (_: Throwable) {
+                        runCatching {
+                            displayContext.startActivity(intent, optionsBundle)
+                            true
+                        }.getOrDefault(false)
+                    } finally {
+                        pending?.let { runCatching { it.cancel() } }
+                    }
                 }
                 if (!sent) return false
                 val deadline = SystemClock.uptimeMillis() + 1_500L
