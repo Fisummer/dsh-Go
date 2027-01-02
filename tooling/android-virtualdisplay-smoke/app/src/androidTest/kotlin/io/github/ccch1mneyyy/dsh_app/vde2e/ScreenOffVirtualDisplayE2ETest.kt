@@ -28,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundDisplayPurpose
 import io.github.ccch1mneyyy.dsh_app.phone.background.DisplayAwake
 import io.github.ccch1mneyyy.dsh_app.phone.background.DisplayWake
+import io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocus
 import io.github.ccch1mneyyy.dsh_app.phone.background.MainDisplayState
 import io.github.ccch1mneyyy.dsh_app.phone.background.VirtualDisplayPowerRig
 import org.junit.Assert.assertEquals
