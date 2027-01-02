@@ -68,9 +68,15 @@ class ScreenOffVirtualDisplayE2ETest {
             assertTrue("Expected secondary displayId > 0", displayId > Display.DEFAULT_DISPLAY)
 
             val groupId = DisplayAwake.queryDisplayGroupId(displayId)
-            assertNotNull("Expected readable displayGroupId", groupId)
-            assertNotEquals("OWN_DISPLAY_GROUP must not share DEFAULT_DISPLAY_GROUP (0)", 0, groupId)
-            assertTrue("DisplayAwake.needed must be true for isolated group", DisplayAwake.needed(flags, ownGroupFlag, groupId))
+            // Mika intentionally treats an unreadable hidden displayGroupId as unknown-but-possibly-isolated
+            // when OWN_DISPLAY_GROUP was requested. Only an explicit group ID of 0 disables keep-alive.
+            assertTrue(
+                "DisplayAwake.needed must preserve Mika's null-group fallback",
+                DisplayAwake.needed(flags, ownGroupFlag, groupId),
+            )
+            if (groupId != null) {
+                assertNotEquals("OWN_DISPLAY_GROUP must not share DEFAULT_DISPLAY_GROUP (0)", 0, groupId)
+            }
 
             val powerService = DisplayWake.powerService()
             assertNotNull("IPowerManager binder must resolve", powerService)
