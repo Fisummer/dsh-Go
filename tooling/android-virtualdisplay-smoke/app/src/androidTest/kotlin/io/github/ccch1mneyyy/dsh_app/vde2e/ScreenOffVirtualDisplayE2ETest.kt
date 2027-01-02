@@ -58,11 +58,8 @@ class ScreenOffVirtualDisplayE2ETest {
         try {
             val context = instrumentation.targetContext
             val dm = context.getSystemService(DisplayManager::class.java)
-            val flags = BackgroundDisplayPurpose.TASK.flags { name ->
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-            }
-            val ownGroupFlag =
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP").getInt(null)
+            val flags = BackgroundDisplayPurpose.TASK.flags()
+            val ownGroupFlag = 1 shl 11 // VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
 
             reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 2)
             vd = dm.createVirtualDisplay("dsh-e2e-group", 480, 800, 320, reader.surface, flags)
@@ -142,9 +139,7 @@ class ScreenOffVirtualDisplayE2ETest {
             }
 
             // 2. While screen-off & locked, create TASK VirtualDisplay and register with VirtualDisplayPowerRig.
-            val flags = BackgroundDisplayPurpose.TASK.flags { name ->
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-            }
+            val flags = BackgroundDisplayPurpose.TASK.flags()
             reader = ImageReader.newInstance(480, 800, PixelFormat.RGBA_8888, 3).also { ir ->
                 ir.setOnImageAvailableListener({ src ->
                     src.acquireLatestImage()?.use { frames.incrementAndGet() }
