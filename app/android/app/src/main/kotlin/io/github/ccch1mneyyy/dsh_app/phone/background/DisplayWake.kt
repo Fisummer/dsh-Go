@@ -27,10 +27,17 @@ internal class DisplayWake(
             String::class.java,
             Int::class.javaPrimitiveType,
         )
-        runCatching {
-            Class.forName("android.os.IPowerManager").getMethod("wakeUpWithDisplayId", *signature)
-        }.getOrElse {
-            service.javaClass.getMethod("wakeUpWithDisplayId", *signature)
+        val aidl = runCatching { Class.forName("android.os.IPowerManager") }.getOrNull()
+        if (aidl != null && aidl.isInstance(service)) {
+            aidl.getMethod("wakeUpWithDisplayId", *signature)
+        } else {
+            val candidate = service.javaClass.methods.firstOrNull {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
+            } ?: service.javaClass.declaredMethods.firstOrNull {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
+            } ?: throw NoSuchMethodException("wakeUpWithDisplayId")
+            candidate.isAccessible = true
+            candidate
         }
     }.getOrNull()
 
