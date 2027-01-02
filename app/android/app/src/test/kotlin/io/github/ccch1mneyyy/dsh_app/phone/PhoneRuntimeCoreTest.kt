@@ -1895,9 +1895,10 @@ class PhoneRuntimeCoreTest {
             outcomes += result.outcome
             skipped += result.steps.single().skipped
         }
+        // A lock transition stops MAIN work, but the independent BACKGROUND display remains usable.
         assertEquals(listOf(PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.STOPPED,
-            PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.STOPPED), outcomes)
-        assertEquals(listOf(true, false, false, true, false, false), skipped)
+            PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.DONE), outcomes)
+        assertEquals(listOf(true, false, false, true, false, true), skipped)
     }
 
     @Test fun aLateBatchAnswerCannotDispatchIntoTheReplacementTask() {
