@@ -220,15 +220,9 @@ internal class SkydiveStreamSession(private val context: Context) {
         val initialPkg = request.getString(Proto.SKYDIVE_INITIAL_PKG)?.trim().orEmpty()
         val denyPackages = request.getStringArrayList(Proto.SKYDIVE_DENY_PACKAGES)?.toSet().orEmpty()
 
-        val flags = try {
-            // TARGET_SELF_CHECK flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | TRUSTED |
-            // OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED | DESTROY_CONTENT_ON_REMOVAL (no SECURE).
-            BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags { name ->
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-            }
-        } catch (_: ReflectiveOperationException) {
-            throw SessionFault("displayUnsupported", "virtual display flags unavailable")
-        }
+        // The self-check display is disposable and deliberately does not request trusted-group
+        // or independent-focus privileges. Use the same explicit platform bit policy as the core.
+        val flags = BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags()
 
         val token = randomHex(32)
         val expectedUid = expectedAppUid()

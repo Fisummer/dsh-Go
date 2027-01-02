@@ -85,6 +85,7 @@ class PrivilegedDisplayCore internal constructor(
     private val context: Context,
     private val trees: PrivilegedTreeAccess,
     private val hosted: HostedScope? = null,
+    private val sharedBackgroundDisplayPower: BackgroundDisplayPower? = null,
 ) {
 
     // Guarded by lock, one recent frame only; never a permission to drive coordinates.
@@ -98,6 +99,9 @@ class PrivilegedDisplayCore internal constructor(
             context.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY)
         else context
     }
+    private val backgroundDisplayPower by lazy { sharedBackgroundDisplayPower ?: BackgroundDisplayPower(privileged) }
+    /** True only for a task display created in its own always-unlocked display group. */
+    @Volatile private var ownUnlockedDisplayGroup = false
     private val displays by lazy { privileged.getSystemService(DisplayManager::class.java) }
     private val activities by lazy { privileged.getSystemService(ActivityManager::class.java) }
     private val taskDisplayIdField by lazy {
@@ -377,7 +381,10 @@ class PrivilegedDisplayCore internal constructor(
         }
         if (strictOwner && displayApiReleased) throw Fault("releasePending")
         if (strictOwner && (readerAllocationUncertain || display == null && (displayCreationAttempted || reader != null || pendingReader != null))) throw Fault("releaseUnconfirmed")
-        if (isKeyguardLocked()) throw Fault("locked")
+        // A task on an explicitly created OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED display group
+        // may continue behind the physical Keyguard. This does not authenticate the target app
+        // or unlock the physical display; protected app flows still require user handoff.
+        if (isKeyguardLocked() && !ownUnlockedDisplayGroup) throw Fault("locked")
         val pkg = request.getString(Proto.PKG).orEmpty()
         if (!PACKAGE.matches(pkg)) throw Fault("invalidArguments")
         val opening = op == Proto.OP_CREATE || op == Proto.OP_LAUNCH
@@ -417,6 +424,7 @@ class PrivilegedDisplayCore internal constructor(
             Proto.OP_CREATE, Proto.OP_LAUNCH -> {
                 // A task keeps the screen it opened first; its driver always asks for the same viewport.
                 if (display == null) createDisplay(request, BackgroundDisplayPurpose.TASK, actionDeadline)
+                display?.display?.let(backgroundDisplayPower::beforeUse)
                 response.putInt(Proto.DISPLAY_ID, displayId())
                 launchPackage(pkg, checkNotNull(launch), actionDeadline)
                 sleepChecked(300)
@@ -913,21 +921,22 @@ class PrivilegedDisplayCore internal constructor(
         val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         pendingReader = ir
         try {
-            // Every flag must resolve; never silently make a focus-stealing display on an old ROM.
+            // Use stable platform flag values. Several valid flags are hidden from the SDK
+            // and cannot be resolved by reflection on stock AOSP (notably SUPPORTS_TOUCH).
             // SECURE is deliberately not requested, so protected content stays protected.
-            val flags = try {
-                purpose.flags { name ->
-                    DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-                }
-            } catch (_: ReflectiveOperationException) { throw Fault("displayUnsupported") }
+            val flags = purpose.flags()
             actionDeadline?.check()
             displayCreationAttempted = true
             probeDisplay = purpose == BackgroundDisplayPurpose.INPUT_PROBE
             val vd = displays.createVirtualDisplay("dsh-background", w, h, dpi, ir.surface,
                 flags)
             display = vd; reader = ir; pendingReader = null
+            ownUnlockedDisplayGroup = purpose == BackgroundDisplayPurpose.TASK &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                flags and (1 shl 11) != 0 && flags and (1 shl 12) != 0
             releasingDisplayId = vd.display.displayId
             if (vd.display.displayId <= Display.DEFAULT_DISPLAY) throw Fault("displayUnsupported")
+            if (purpose == BackgroundDisplayPurpose.TASK) backgroundDisplayPower.displayCreated(vd.display)
             width = w; height = h
             // Keep the virtual display's keyboard off the main screen: IME policy HIDE.
             runCatching { setImePolicyHide(vd.display.displayId) }
@@ -1208,8 +1217,11 @@ class PrivilegedDisplayCore internal constructor(
                         sleepMs = Thread::sleep,
                     )
                 }
+                if (probeDisplay.not() && !selfCheckOwner && targetSequence == null)
+                    backgroundDisplayPower.displayReleased(displayId)
                 original.release()
                 displayApiReleased = true
+                ownUnlockedDisplayGroup = false
             }
             closeReaders()
             val deadline = SystemClock.uptimeMillis() + 1_000
@@ -1225,6 +1237,8 @@ class PrivilegedDisplayCore internal constructor(
     }
 
     private fun clearResourceState() {
+        if (sharedBackgroundDisplayPower == null) runCatching { backgroundDisplayPower.close() }
+        ownUnlockedDisplayGroup = false
         display = null; owner = null; strictOwner = false; selfCheckOwner = false
         targetSequence = null; targetSnapshot = null; targetMain = null
         releasingDisplayId = null; displayCreationAttempted = false; displayApiReleased = false; probeDisplay = false
