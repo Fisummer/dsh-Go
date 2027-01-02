@@ -8,6 +8,7 @@ import android.widget.TextView;
 
 /** Small deterministic target app whose changing frame proves virtual-display rendering. */
 public final class SmokeTargetActivity extends Activity {
+    public static volatile boolean clickReceived = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView label;
     private long frame = 0;
@@ -26,6 +27,10 @@ public final class SmokeTargetActivity extends Activity {
         label.setTextSize(22f);
         label.setText("DSH VirtualDisplay starting");
         label.setPadding(24, 24, 24, 24);
+        label.setOnClickListener(view -> {
+            clickReceived = true;
+            label.setText("DSH_CLICK_RECEIVED");
+        });
         setContentView(label);
     }
 
