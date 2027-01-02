@@ -18,31 +18,18 @@ internal class DisplayWake(
     private val packageName: String,
 ) {
     private val method: Method? = runCatching {
-        // Prefer the AIDL interface on Android. Fall back to the supplied service class so
-        // deterministic JVM fakes can exercise the same invocation contract.
-        val signature = arrayOf(
-            Long::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-            String::class.java,
-            String::class.java,
-            Int::class.javaPrimitiveType,
-        )
-        val aidl = runCatching { Class.forName("android.os.IPowerManager") }.getOrNull()
-        val candidate = if (aidl != null && aidl.isInstance(service)) {
-            aidl.methods.firstOrNull {
-                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
-            } ?: aidl.declaredMethods.firstOrNull {
-                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
-            }
-        } else {
-            service.javaClass.methods.firstOrNull {
-                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
-            } ?: service.javaClass.declaredMethods.firstOrNull {
-                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(signature)
-            }
-        } ?: throw NoSuchMethodException("wakeUpWithDisplayId")
-        runCatching { candidate.isAccessible = true }
-        candidate
+        // Match Mika: inspect the actual IPowerManager Binder service class for this signature.
+        service.javaClass.methods.firstOrNull {
+            it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(
+                arrayOf(
+                    Long::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    String::class.java,
+                    String::class.java,
+                    Int::class.javaPrimitiveType,
+                ),
+            )
+        }
     }.getOrNull()
 
     val available: Boolean get() = method != null
