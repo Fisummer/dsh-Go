@@ -46,10 +46,12 @@ object AppVisibility : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityResumed(activity: Activity) {
+        if (activity is io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusActivity) return
         synchronized(resumedActivities) { if (resumedActivities.add(activity)) resumed.incrementAndGet() }
     }
 
     override fun onActivityPaused(activity: Activity) {
+        if (activity is io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusActivity) return
         synchronized(resumedActivities) { if (resumedActivities.remove(activity)) resumed.decrementAndGet() }
     }
 

@@ -1,12 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application
-        android:allowBackup="false"
-        android:label="DSH VirtualDisplay Smoke Test"
-        android:supportsRtl="true">
+    <application android:label="DSH VirtualDisplay E2E">
         <activity
-            android:name=".SmokeTargetActivity"
-            android:exported="false"
-            android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:name="io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusActivity"
+            android:exported="true"
+            android:permission="android.permission.INJECT_EVENTS"
+            android:launchMode="standard"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:stateNotNeeded="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
+            android:name=".ScreenOffTargetActivity"
+            android:exported="true"
+            android:launchMode="standard"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

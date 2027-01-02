@@ -17,5 +17,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "dsh-virtualdisplay-smoke"
+rootProject.name = "dsh-virtualdisplay-screen-off-e2e"
 include(":app")

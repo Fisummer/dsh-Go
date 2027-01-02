@@ -450,7 +450,7 @@ class SkydiveController(
             return startFailure(code, msg) to null
         }
         val mode = params.captureMode
-        if (isDeviceLockedOrScreenOff()) {
+        if (mode != MODE_BACKGROUND_VIRTUAL && isDeviceLockedOrScreenOff()) {
             return startFailure(SkydiveSafetyGuard.RULE_LOCKED, "设备当前锁屏或熄屏，请亮屏解锁后再启动") to null
         }
 
@@ -2310,6 +2310,7 @@ class SkydiveController(
     }
 
     private fun registerScreenOffReceiver(session: ActiveSession) {
+        if (session.params.captureMode == MODE_BACKGROUND_VIRTUAL) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_SCREEN_OFF) return
@@ -2367,7 +2368,7 @@ class SkydiveController(
     }
 
     private fun sampleEnvironment(session: ActiveSession): Pair<Boolean, String?> {
-        var locked = isDeviceLockedOrScreenOff()
+        var locked = if (session.params.captureMode == MODE_BACKGROUND_VIRTUAL) false else isDeviceLockedOrScreenOff()
         var topPkg = session.topPackage
         if (session.params.captureMode == MODE_MAIN_A11Y) {
             topPkg = a11yExecutor.foregroundPackage(session.physW, session.physH) ?: topPkg
@@ -2743,9 +2744,9 @@ class SkydiveController(
     )
 
     private fun isDeviceLockedOrScreenOff(): Boolean {
-        val power = appContext.getSystemService(PowerManager::class.java)
         val keyguard = appContext.getSystemService(KeyguardManager::class.java)
-        return (power != null && !power.isInteractive) || (keyguard != null && keyguard.isKeyguardLocked)
+        return !io.github.ccch1mneyyy.dsh_app.phone.background.MainDisplayState.isOn(appContext) ||
+            (keyguard != null && keyguard.isKeyguardLocked)
     }
 
     private fun physicalDisplaySize(): MainScreenGeometry {

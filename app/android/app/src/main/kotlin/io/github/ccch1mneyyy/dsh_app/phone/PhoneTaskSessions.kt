@@ -74,10 +74,13 @@ class PhoneTaskSessions(
         internal var waitingScreens: List<PhoneScreen> = emptyList()
         internal var waitingApps: Set<PhoneAppIdentity> = emptySet()
         internal var waitingUnknownApp = false
+        internal var waitingBorrowsMainOnly = false
         internal var waitingSince: Long? = null
         internal var waitingOwner: PhoneTasks.Owner? = null
         internal val heldApps = linkedSetOf<PhoneAppIdentity>()
         internal var holdsUnknownApp = false
+        internal var holdsMainScreen = false
+        internal var runningOnMainScreen = false
         internal var parkEpoch: Long? = null
         internal var sessionClosed = false
         internal var companionDomain: CompanionDomain? = null
@@ -600,6 +603,7 @@ class PhoneTaskSessions(
                     check(task in backgroundHolders)
                     task.backgroundWorker ?: createBackgroundWorker().also { task.backgroundWorker = it }
                 } else mainWorker
+                task.runningOnMainScreen = PhoneScreen.MAIN in call.screens && !call.borrowsMainForBackgroundOpen
                 task.activeWorker = lane
                 executionWorker = lane
                 lane
@@ -642,6 +646,7 @@ class PhoneTaskSessions(
                             }
                             // Keep this execution slot until the exact original MAIN decision is committed.
                             if (task.takeover === admission) task.takeover = null
+                            task.runningOnMainScreen = false
                             task.activeWorker = null
                             task.running = false
                             task.runningAdmission = null
@@ -747,6 +752,7 @@ class PhoneTaskSessions(
         task.waitingScreens = emptyList()
         task.waitingApps = emptySet()
         task.waitingUnknownApp = false
+        task.waitingBorrowsMainOnly = false
         task.waitingSince = null
         task.waitingOwner = null
     }
@@ -766,7 +772,10 @@ class PhoneTaskSessions(
             if (remainingMs(a) <= 0) return@synchronized deadlineOutput().text
             call.borrowedMainForBackgroundOpen = call.borrowsMainForBackgroundOpen &&
                 PhoneScreen.MAIN in needed && mainHolder == null
-            if (PhoneScreen.MAIN in needed) mainHolder = task
+            if (PhoneScreen.MAIN in needed) {
+                mainHolder = task
+                if (!call.borrowsMainForBackgroundOpen) task.holdsMainScreen = true
+            }
             if (PhoneScreen.BACKGROUND in needed) backgroundHolders += task
             task.heldApps += known
             if (unknown) task.holdsUnknownApp = true
@@ -789,6 +798,7 @@ class PhoneTaskSessions(
             task.waitingScreens = needed
             task.waitingApps = known
             task.waitingUnknownApp = unknown
+            task.waitingBorrowsMainOnly = call.borrowsMainForBackgroundOpen
             task.waitingSince = started
             task.waitingOwner = call.owner
         }
@@ -1018,6 +1028,8 @@ class PhoneTaskSessions(
         val retiredWorker = synchronized(lock) {
             task.resourcesReleased = true
             if (mainHolder === task) mainHolder = null
+            task.holdsMainScreen = false
+            task.runningOnMainScreen = false
             backgroundHolders.remove(task)
             appHolders.remove(task)
             task.heldApps.clear()
@@ -1336,6 +1348,47 @@ class PhoneTaskSessions(
     fun ownerCurrent(taskId: Long, owner: PhoneTasks.Owner): Boolean {
         val task = task(taskId) ?: return false
         return synchronized(lock) { lastAdmitted[task.sessionId] === task } && task.tasks.isCurrent(owner)
+    }
+
+    /**
+     * Stops only tasks attached to or actively waiting on the physical main screen when the
+     * physical display turns off, leaving isolated background virtual-display tasks and parked
+     * background displays alive.
+     */
+    fun stopMainScreenTasks(reason: String, source: PhoneTasks.StopSource = PhoneTasks.StopSource.SCREEN_OFF) {
+        data class PendingStop(val task: Task, val change: PhoneTasks.Change, val ownsCancellation: Boolean)
+        val pending = synchronized(lock) {
+            selfCheck?.sealed = true
+            entries.values.filter { task ->
+                task.holdsMainScreen ||
+                    task.runningOnMainScreen ||
+                    (PhoneScreen.MAIN in task.waitingScreens && !task.waitingBorrowsMainOnly) ||
+                    (mainHolder === task && task !in backgroundHolders)
+            }.map { task ->
+                val ownsCancellation = !task.cancelling
+                val change = task.tasks.stopActiveDeferred(reason, source)
+                task.parkEpoch = null
+                claimCancellation(task, change.snapshot)
+                PendingStop(task, change, ownsCancellation)
+            }
+        }
+        var failure: Throwable? = null
+        for ((task, change, ownsCancellation) in pending) {
+            try {
+                if (ownsCancellation) {
+                    try { cancelScope(task, change.snapshot) }
+                    finally {
+                        try { task.tasks.publish(change) }
+                        finally { cancellationFinished(task) }
+                    }
+                } else {
+                    task.tasks.publish(change)
+                }
+            } catch (error: Throwable) {
+                if (failure == null) failure = error
+            }
+        }
+        failure?.let { throw it }
     }
 
     fun stopAll(reason: String, source: PhoneTasks.StopSource = PhoneTasks.StopSource.ENVIRONMENT) {

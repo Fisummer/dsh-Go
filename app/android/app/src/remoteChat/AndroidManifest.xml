@@ -34,6 +34,7 @@
         <provider android:name="rikka.shizuku.ShizukuProvider" tools:node="remove" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" tools:node="remove" />
         <activity android:name=".phone.background.BackgroundProbeActivity" tools:node="remove" />
+        <activity android:name=".phone.background.ScreenOffFocusActivity" tools:node="remove" />
         <activity android:name=".phone.selfcheck.PhoneSelfCheckTargetActivity" tools:node="remove" />
         <receiver android:name=".phone.background.AdbPairingNotification$Receiver" tools:node="remove" />
         <receiver android:name=".phone.background.PrivilegedKeepJob$Receiver" tools:node="remove" />
