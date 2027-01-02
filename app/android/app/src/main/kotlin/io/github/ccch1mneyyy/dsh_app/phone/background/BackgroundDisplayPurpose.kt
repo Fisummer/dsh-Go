@@ -21,8 +21,8 @@ internal enum class BackgroundDisplayPurpose {
             if (this != SCREEN_OFF_FOCUS) flags = flags or FLAG_STEAL_TOP_FOCUS_DISABLED
         }
         return when (this) {
-            TASK, SCREEN_OFF_FOCUS -> flags
-            TARGET_SELF_CHECK -> flags or FLAG_DESTROY_CONTENT_ON_REMOVAL
+            TASK -> flags
+            SCREEN_OFF_FOCUS, TARGET_SELF_CHECK -> flags or FLAG_DESTROY_CONTENT_ON_REMOVAL
             INPUT_PROBE -> flags or FLAG_DESTROY_CONTENT_ON_REMOVAL or FLAG_PRESENTATION
         }
     }
