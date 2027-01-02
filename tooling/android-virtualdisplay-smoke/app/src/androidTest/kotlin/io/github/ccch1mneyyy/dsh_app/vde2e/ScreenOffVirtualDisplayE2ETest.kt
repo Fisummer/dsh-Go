@@ -84,9 +84,22 @@ class ScreenOffVirtualDisplayE2ETest {
 
             val wake = DisplayWake.fromServiceManager("com.android.shell")
             assertNotNull(wake)
-            if (Build.VERSION.SDK_INT >= 36) {
-                assertTrue("Android 16+ should expose wakeUpWithDisplayId", wake!!.available)
+            // Mika treats wakeUpWithDisplayId as an optional platform capability:
+            // detect the actual Binder method signature, not an SDK-level assumption.
+            // API 36 vendor/AOSP builds may differ; unavailable means this capability is absent.
+            val binderHasPerDisplayWake = powerService!!.javaClass.methods.any {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.contentEquals(
+                    arrayOf(
+                        Long::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        String::class.java,
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                    ),
+                )
             }
+            assertEquals("DisplayWake availability must match the actual Binder signature",
+                binderHasPerDisplayWake, wake!!.available)
         } finally {
             runCatching { vd?.release() }
             runCatching { reader?.close() }
@@ -319,12 +332,20 @@ class ScreenOffVirtualDisplayE2ETest {
     ): Int {
         assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
-        // Pass paths as positional parameters to avoid nested shell quoting.
-        val launch = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs > '$logFile' 2>&1 < /dev/null & echo ${'$'}!"
+        // executeShellCommand runs a shell command, but an explicit child shell keeps the
+        // background job and PID expansion in the same shell even on toybox sh variants.
+        val launch = "sh -c \"CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs > '$logFile' 2>&1 < /dev/null & echo \\$!\""
+        val preflight = runShell(
+            uiAutomation,
+            "id; ls -l '$apkPath'; command -v app_process; echo DSH_SHELL_PREFLIGHT_OK",
+        )
+        assertTrue("Shell preflight failed before app_process launch: $preflight",
+            preflight.contains("DSH_SHELL_PREFLIGHT_OK"))
         val launchOutput = runShell(uiAutomation, launch).trim()
         val pid = launchOutput.lineSequence().lastOrNull()?.toIntOrNull()
             ?: throw AssertionError(
-                "Unable to launch shell ScreenOffFocus app_process. launchOutput=$launchOutput; " +
+                "Unable to launch shell ScreenOffFocus app_process. command=$launch; " +
+                    "preflight=$preflight; launchOutput=$launchOutput; " +
                     "log=${runShell(uiAutomation, "cat '$logFile' 2>/dev/null")}; " +
                     "processes=${runShell(uiAutomation, "ps -A | grep -E 'app_process|dsh'")}",
             )
