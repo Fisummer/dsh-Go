@@ -34,7 +34,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,6 +120,8 @@ class ScreenOffVirtualDisplayE2ETest {
         var vd: VirtualDisplay? = null
         var pinConfigured = false
         var screenTurnedOff = false
+        var focusProbePid: Int? = null
+        var focusProbeStopFile: String? = null
 
         try {
             ScreenOffTargetActivity.resetState()
@@ -156,10 +157,20 @@ class ScreenOffVirtualDisplayE2ETest {
             val displayId = vd!!.display.displayId
             assertTrue(displayId > Display.DEFAULT_DISPLAY)
 
-            powerRig.onDisplayCreated(displayId, flags)
+            // The instrumentation process remains app UID after adoptShellPermissionIdentity().
+            // Exercise the production ScreenOffFocus holder in a real app_process shell-UID process.
+            powerRig.onDisplayCreated(displayId, flags, trackScreenOffFocus = false)
+            focusProbeStopFile = "/data/local/tmp/dsh-focus-stop-${SystemClock.uptimeMillis()}"
+            val focusProbe = startShellFocusProbe(
+                uiAutomation,
+                context.packageName,
+                focusProbeStopFile!!,
+                45_000L,
+            )
+            focusProbePid = focusProbe.second
             assertTrue(
-                "ScreenOffFocus should mount dsh-screen-off-focus while physical screen is off",
-                waitUntil(4_000L) { powerRig.screenOffFocusDisplayId != null },
+                "Shell ScreenOffFocus did not mount dsh-screen-off-focus while physical screen is off",
+                waitUntil(4_000L) { dm.displays.any { it.name == ScreenOffFocus.DISPLAY_NAME } },
             )
 
             // 3. Launch target Activity onto the virtual display while phone is screen-off & PIN-locked.
@@ -267,12 +278,10 @@ class ScreenOffVirtualDisplayE2ETest {
             runShell(uiAutomation, "input keyevent 224") // KEYCODE_WAKEUP
             screenTurnedOff = false
             assertTrue("Physical screen did not wake on KEYCODE_WAKEUP", waitUntil(6_000L) { MainDisplayState.isOn(context) })
-            powerRig.syncScreenOffFocusNow()
             assertTrue(
-                "ScreenOffFocus must release dsh-screen-off-focus once physical screen turns back on",
-                waitUntil(3_000L) { powerRig.screenOffFocusDisplayId == null },
+                "Shell ScreenOffFocus must release its display once the physical screen turns back on",
+                waitUntil(5_000L) { dm.displays.none { it.name == ScreenOffFocus.DISPLAY_NAME } },
             )
-            assertNull(powerRig.screenOffFocusDisplayId)
 
             instrumentation.sendStatus(0, Bundle().apply {
                 putInt("sdk", Build.VERSION.SDK_INT)
@@ -281,6 +290,8 @@ class ScreenOffVirtualDisplayE2ETest {
                 putInt("rendered_frames", frames.get())
             })
         } finally {
+            focusProbeStopFile?.let { path -> runCatching { runShell(uiAutomation, "touch '$path'") } }
+            focusProbePid?.let { pid -> runCatching { runShell(uiAutomation, "kill $pid") } }
             runCatching { powerRig.shutdown() }
             runCatching { vd?.release() }
             runCatching { reader?.close() }
@@ -292,6 +303,42 @@ class ScreenOffVirtualDisplayE2ETest {
             }
             runCatching { runShell(uiAutomation, "wm dismiss-keyguard") }
             runCatching { uiAutomation.dropShellPermissionIdentity() }
+        }
+    }
+
+    private fun startShellFocusProbe(
+        uiAutomation: UiAutomation,
+        packageName: String,
+        stopFile: String,
+        holdMs: Long,
+    ): Pair<BufferedReader, Int> {
+        val apkPath = runShell(uiAutomation, "pm path '$packageName'")
+            .lineSequence()
+            .firstOrNull { it.startsWith("package:") }
+            ?.removePrefix("package:")
+            ?.trim()
+            ?: throw AssertionError("Unable to resolve installed APK path for app_process")
+        val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
+        val command = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs"
+        val pfd = uiAutomation.executeShellCommand(command)
+        val reader = BufferedReader(InputStreamReader(ParcelFileDescriptor.AutoCloseInputStream(pfd)))
+        try {
+            val deadline = SystemClock.uptimeMillis() + 8_000L
+            while (SystemClock.uptimeMillis() < deadline) {
+                val line = reader.readLine() ?: break
+                if (line.startsWith("DSH_FOCUS_MOUNTED")) {
+                    val pid = Regex("pid=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: throw AssertionError("ScreenOffFocus probe did not report its PID: $line")
+                    return reader to pid
+                }
+                if (line.startsWith("DSH_FOCUS_ERROR")) {
+                    throw AssertionError("Shell ScreenOffFocus probe failed: $line")
+                }
+            }
+            throw AssertionError("Shell ScreenOffFocus probe did not report a mounted display")
+        } catch (t: Throwable) {
+            runCatching { reader.close() }
+            throw t
         }
     }
 
