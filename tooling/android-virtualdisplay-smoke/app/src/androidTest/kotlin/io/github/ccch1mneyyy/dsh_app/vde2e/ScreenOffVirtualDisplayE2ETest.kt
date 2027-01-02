@@ -319,10 +319,8 @@ class ScreenOffVirtualDisplayE2ETest {
     ): Int {
         assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
-        val command = "CLASSPATH=\\"$apkPath\\" app_process /system/bin $className \\"$stopFile\\" $holdMs > \\"$logFile\\" 2>&1 < /dev/null"
-        // Run backgrounding and PID capture inside a child shell. The child expands $! while
-        // executeShellCommand only waits for the short-lived foreground shell.
-        val launch = "sh -c ' $command & echo \\$! '"
+        // Pass paths as positional parameters to avoid nested shell quoting.
+        val launch = "sh -c 'CLASSPATH=\"\\$1\" app_process /system/bin \"\\$2\" \"\\$3\" \"\\$4\" > \"\\$5\" 2>&1 < /dev/null & echo \\$!' sh '$apkPath' '$className' '$stopFile' '$holdMs' '$logFile'"
         val launchOutput = runShell(uiAutomation, launch).trim()
         val pid = launchOutput.lineSequence().lastOrNull()?.toIntOrNull()
             ?: throw AssertionError(
