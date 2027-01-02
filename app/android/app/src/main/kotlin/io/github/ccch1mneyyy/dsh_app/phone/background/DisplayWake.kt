@@ -18,14 +18,17 @@ internal class DisplayWake(
     private val packageName: String,
 ) {
     private val method: Method? = runCatching {
-        service.javaClass.getMethod(
-            "wakeUpWithDisplayId",
+        // IPowerManager is an AIDL interface; the Binder proxy implementation class may not
+        // publish hidden methods through getMethod(). Resolve the method from the interface.
+        val signature = arrayOf(
             Long::class.javaPrimitiveType,
             Int::class.javaPrimitiveType,
             String::class.java,
             String::class.java,
             Int::class.javaPrimitiveType,
         )
+        val iface = Class.forName("android.os.IPowerManager")
+        iface.getMethod("wakeUpWithDisplayId", *signature)
     }.getOrNull()
 
     val available: Boolean get() = method != null
