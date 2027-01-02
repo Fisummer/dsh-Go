@@ -38,8 +38,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -122,7 +120,7 @@ class ScreenOffVirtualDisplayE2ETest {
         var pinConfigured = false
         var screenTurnedOff = false
         var focusProbePid: Int? = null
-        var focusProbeOutput: BufferedReader? = null
+        var focusProbeLogFile: String? = null
         var focusProbeStopFile: String? = null
 
         try {
@@ -163,14 +161,14 @@ class ScreenOffVirtualDisplayE2ETest {
             // Exercise the production ScreenOffFocus holder in a real app_process shell-UID process.
             powerRig.onDisplayCreated(displayId, flags, trackScreenOffFocus = false)
             focusProbeStopFile = "/data/local/tmp/dsh-focus-stop-${SystemClock.uptimeMillis()}"
-            val focusProbe = startShellFocusProbe(
+            focusProbeLogFile = "/data/local/tmp/dsh-focus-log-${SystemClock.uptimeMillis()}"
+            focusProbePid = startShellFocusProbe(
                 uiAutomation,
                 context.applicationInfo.sourceDir,
                 focusProbeStopFile!!,
+                focusProbeLogFile!!,
                 45_000L,
             )
-            focusProbeOutput = focusProbe.first
-            focusProbePid = focusProbe.second
             assertTrue(
                 "Shell ScreenOffFocus did not mount dsh-screen-off-focus while physical screen is off",
                 waitUntil(4_000L) { dm.displays.any { it.name == ScreenOffFocus.DISPLAY_NAME } },
@@ -295,7 +293,7 @@ class ScreenOffVirtualDisplayE2ETest {
         } finally {
             focusProbeStopFile?.let { path -> runCatching { runShell(uiAutomation, "touch '$path'") } }
             focusProbePid?.let { pid -> runCatching { runShell(uiAutomation, "kill $pid") } }
-            runCatching { focusProbeOutput?.close() }
+            focusProbeLogFile?.let { path -> runCatching { runShell(uiAutomation, "rm -f '$path'") } }
             runCatching { powerRig.shutdown() }
             runCatching { vd?.release() }
             runCatching { reader?.close() }
@@ -314,31 +312,30 @@ class ScreenOffVirtualDisplayE2ETest {
         uiAutomation: UiAutomation,
         apkPath: String,
         stopFile: String,
+        logFile: String,
         holdMs: Long,
-    ): Pair<BufferedReader, Int> {
+    ): Int {
         assertTrue("Instrumentation target APK path is missing: $apkPath", apkPath.endsWith(".apk"))
         val className = "io.github.ccch1mneyyy.dsh_app.phone.background.ScreenOffFocusProbeMain"
         val command = "CLASSPATH='$apkPath' app_process /system/bin $className '$stopFile' $holdMs"
-        val pfd = uiAutomation.executeShellCommand(command)
-        val reader = BufferedReader(InputStreamReader(ParcelFileDescriptor.AutoCloseInputStream(pfd)))
-        try {
-            val deadline = SystemClock.uptimeMillis() + 8_000L
-            while (SystemClock.uptimeMillis() < deadline) {
-                val line = reader.readLine() ?: break
-                if (line.startsWith("DSH_FOCUS_MOUNTED")) {
-                    val pid = Regex("pid=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull()
-                        ?: throw AssertionError("ScreenOffFocus probe did not report its PID: $line")
-                    return reader to pid
-                }
-                if (line.startsWith("DSH_FOCUS_ERROR")) {
-                    throw AssertionError("Shell ScreenOffFocus probe failed: $line")
-                }
+        // Detach the process and capture its output to a file. Reading a live executeShellCommand
+        // pipe with readLine() can block forever before a timeout check gets control.
+        val launch = "rm -f '$logFile'; nohup sh -c \"$command\" > '$logFile' 2>&1 < /dev/null & echo \$!"
+        val pid = runShell(uiAutomation, launch).trim().lineSequence().lastOrNull()?.toIntOrNull()
+            ?: throw AssertionError("Unable to launch shell ScreenOffFocus app_process: ${runShell(uiAutomation, "cat '$logFile'")}")
+        val deadline = SystemClock.uptimeMillis() + 8_000L
+        var output = ""
+        while (SystemClock.uptimeMillis() < deadline) {
+            output = runShell(uiAutomation, "cat '$logFile' 2>/dev/null")
+            if (output.contains("DSH_FOCUS_MOUNTED")) return pid
+            if (output.contains("DSH_FOCUS_ERROR")) {
+                runCatching { runShell(uiAutomation, "kill $pid") }
+                throw AssertionError("Shell ScreenOffFocus probe failed: $output")
             }
-            throw AssertionError("Shell ScreenOffFocus probe did not report a mounted display")
-        } catch (t: Throwable) {
-            runCatching { reader.close() }
-            throw t
+            SystemClock.sleep(200L)
         }
+        runCatching { runShell(uiAutomation, "kill $pid") }
+        throw AssertionError("Shell ScreenOffFocus probe did not mount within timeout. Output: $output")
     }
 
     private fun displayTreeContains(uiAutomation: UiAutomation, displayId: Int, needle: String): Boolean {
