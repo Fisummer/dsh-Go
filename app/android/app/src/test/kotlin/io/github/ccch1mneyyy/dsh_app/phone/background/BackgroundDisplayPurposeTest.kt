@@ -22,7 +22,7 @@ class BackgroundDisplayPurposeTest {
         assertTrue(flags and (1 shl 12) != 0)
         assertTrue(flags and (1 shl 14) != 0)
         assertEquals(0, flags and (1 shl 16))
-        assertEquals(0, flags and (1 shl 8))
+        assertTrue(flags and (1 shl 8) != 0)
     }
 
     @Test fun maintenanceDisplaysAreDisposable() {
