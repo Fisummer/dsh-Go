@@ -910,13 +910,8 @@ class PrivilegedDisplayCore internal constructor(
         val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         pendingReader = ir
         try {
-            // Every flag must resolve; never silently make a focus-stealing display on an old ROM.
-            // SECURE is deliberately not requested, so protected content stays protected.
-            val flags = try {
-                purpose.flags { name ->
-                    DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-                }
-            } catch (_: ReflectiveOperationException) { throw Fault("displayUnsupported") }
+            // Hidden VirtualDisplay flag fields are absent from public AOSP SDK classes.
+            val flags = purpose.flags()
             actionDeadline?.check()
             displayCreationAttempted = true
             probeDisplay = purpose == BackgroundDisplayPurpose.INPUT_PROBE
