@@ -119,6 +119,7 @@ public final class VirtualDisplayGroupSmokeTest {
             int displayId = display.getDisplay().getDisplayId();
             assertTrue("Expected non-default display", displayId > Display.DEFAULT_DISPLAY);
 
+            SmokeTargetActivity.clickReceived = false;
             android.content.Intent intent = new android.content.Intent(context, SmokeTargetActivity.class)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                             | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -144,6 +145,17 @@ public final class VirtualDisplayGroupSmokeTest {
 
             assertTrue("VirtualDisplay stopped rendering after physical screen-off",
                     waitForFrameIncrease(frames, beforeOff, 5000L));
+
+            // Verify input is routed to the still-running task display, not the physical display.
+            instrumentation.getUiAutomation()
+                    .executeShellCommand("input -d " + displayId + " tap 240 400").close();
+            long clickDeadline = android.os.SystemClock.uptimeMillis() + 5000L;
+            while (!SmokeTargetActivity.clickReceived
+                    && android.os.SystemClock.uptimeMillis() < clickDeadline) {
+                android.os.SystemClock.sleep(100L);
+            }
+            assertTrue("Target Activity did not receive a tap on the background display",
+                    SmokeTargetActivity.clickReceived);
         } finally {
             if (physicalDisplayTurnedOff) {
                 runCatchingShell(instrumentation, "input keyevent 26");
