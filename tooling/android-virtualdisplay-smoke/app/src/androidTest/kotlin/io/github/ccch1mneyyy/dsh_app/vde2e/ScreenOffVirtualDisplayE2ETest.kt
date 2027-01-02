@@ -409,11 +409,18 @@ class ScreenOffVirtualDisplayE2ETest {
     }
 
     private fun runShell(uiAutomation: UiAutomation, cmd: String): String {
-        val pfd = uiAutomation.executeShellCommand(cmd)
-        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { stream ->
-            BufferedReader(InputStreamReader(stream)).use { reader ->
-                return reader.readText()
-            }
+        // executeShellCommand(String) delegates to Runtime.exec(String), which tokenizes on
+        // whitespace and does NOT invoke a shell. Compound commands such as "id; ls" therefore
+        // try to execute a binary literally named "id;". Start sh explicitly and feed its stdin.
+        val pipes = uiAutomation.executeShellCommandRwe("sh")
+        val stdout = ParcelFileDescriptor.AutoCloseInputStream(pipes[1])
+        val stderr = ParcelFileDescriptor.AutoCloseInputStream(pipes[2])
+        ParcelFileDescriptor.AutoCloseOutputStream(pipes[0]).use { input ->
+            input.write((cmd + "\nexit\n").toByteArray(Charsets.UTF_8))
+            input.flush()
         }
+        val out = stdout.bufferedReader().use { it.readText() }
+        val err = stderr.bufferedReader().use { it.readText() }
+        return if (err.isBlank()) out else out + err
     }
 }
