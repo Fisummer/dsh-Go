@@ -222,15 +222,8 @@ internal class SkydiveStreamSession(
         val initialPkg = request.getString(Proto.SKYDIVE_INITIAL_PKG)?.trim().orEmpty()
         val denyPackages = request.getStringArrayList(Proto.SKYDIVE_DENY_PACKAGES)?.toSet().orEmpty()
 
-        val flags = try {
-            // TARGET_SELF_CHECK flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | TRUSTED |
-            // OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED | DESTROY_CONTENT_ON_REMOVAL (no SECURE).
-            BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags { name ->
-                DisplayManager::class.java.getDeclaredField("VIRTUAL_DISPLAY_FLAG_$name").getInt(null)
-            }
-        } catch (_: ReflectiveOperationException) {
-            throw SessionFault("displayUnsupported", "virtual display flags unavailable")
-        }
+        // Use the centralized platform flag values; hidden SDK fields are not reflectable on AOSP.
+        val flags = BackgroundDisplayPurpose.TARGET_SELF_CHECK.flags()
 
         val token = randomHex(32)
         val expectedUid = expectedAppUid()
